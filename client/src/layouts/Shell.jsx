@@ -1,0 +1,81 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import { NavLink, Outlet, useNavigate } from 'react-router-dom';
+import { useAuth } from '../auth/AuthContext';
+import { api } from '../api/client';
+import GlobalSearch from '../components/shared/GlobalSearch';
+import LanguageSwitcher from '../components/shared/LanguageSwitcher';
+import Logo from '../components/shared/Logo';
+import { usePaymentRefresh } from '../context/DataRefreshContext';
+import { useI18n } from '../i18n/LanguageContext';
+
+export default function AdminShell({ links, title, subtitle, variant }) {
+  const { user, logout } = useAuth();
+  const navigate = useNavigate();
+  const { t } = useI18n();
+  const isSec = variant === 'secretary';
+  const basePath = isSec ? '/sec' : '/adm';
+  const [alertCount, setAlertCount] = useState(0);
+
+  const loadAlertCount = useCallback(async () => {
+    try {
+      const d = await api('/alerts/count');
+      setAlertCount(d.count || 0);
+    } catch {
+      setAlertCount(0);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadAlertCount();
+    const timer = setInterval(loadAlertCount, 60000);
+    return () => clearInterval(timer);
+  }, [loadAlertCount]);
+
+  usePaymentRefresh(loadAlertCount);
+
+  return (
+    <div className="layout">
+      <aside className="sidebar">
+        <div className="brand">
+          <Logo size={36} />
+          <span className="brand-text">
+            GSM
+            <small>{title}</small>
+          </span>
+        </div>
+        {subtitle && <div className="sidebar-subtitle">{subtitle}</div>}
+        {links.map((l) => (
+          <NavLink
+            key={l.to}
+            to={l.to}
+            end={l.to === '/sec' || l.to === '/adm'}
+            className={({ isActive }) => 'navlink' + (isActive ? ' active' : '')}
+          >
+            {l.label}
+            {l.badge && alertCount > 0 && <span className="nav-badge">{alertCount}</span>}
+          </NavLink>
+        ))}
+        <div className="sidebar-footer">
+          <LanguageSwitcher compact />
+          <div className="sidebar-user">{user?.name}</div>
+          <button
+            className="btn ghost"
+            style={{ width: '100%', color: '#ede7f6' }}
+            onClick={() => {
+              logout();
+              navigate('/login');
+            }}
+          >
+            {t('logout')}
+          </button>
+        </div>
+      </aside>
+      <main className="main">
+        <div className="main-top">
+          <GlobalSearch basePath={basePath} />
+        </div>
+        <Outlet />
+      </main>
+    </div>
+  );
+}

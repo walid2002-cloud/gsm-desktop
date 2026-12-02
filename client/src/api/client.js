@@ -1,0 +1,96 @@
+function humanizeClientError(message, status) {
+  const raw = String(message || '');
+  const blob = raw.toUpperCase();
+  if (blob.includes('SQLITE_CONSTRAINT_FOREIGNKEY') || blob.includes('FOREIGN KEY')) {
+    return 'Impossible de supprimer cet élément car il possède déjà un historique.';
+  }
+  if (blob.includes('SQLITE_CONSTRAINT_UNIQUE')) {
+    return 'Cette information existe déjà.';
+  }
+  if (blob.includes('SQLITE')) {
+    return 'Erreur de base de données. Réessayez ou contactez l’administrateur.';
+  }
+  if (status === 401) return 'Session expirée. Reconnectez-vous.';
+  if (status === 403) return 'Vous n’avez pas l’autorisation pour cette action.';
+  if (status === 404) return raw && raw.length < 120 ? raw : 'Élément introuvable.';
+  if (status === 423) return raw || 'Ce mois est clôturé. Réouvrez-le pour modifier les paiements.';
+  if (/FAILED TO FETCH|NETWORKERROR|LOAD FAILED|ECONNREFUSED/.test(blob)) {
+    return 'Impossible de charger les données. Réessayer.';
+  }
+  return raw || 'Une erreur s’est produite. Réessayez.';
+}
+
+const TOKEN_KEY = 'gsm_token';
+
+export function getToken() {
+  return localStorage.getItem(TOKEN_KEY);
+}
+
+export function setToken(t) {
+  if (t) localStorage.setItem(TOKEN_KEY, t);
+  else localStorage.removeItem(TOKEN_KEY);
+}
+
+function resolveApiBase() {
+  const explicit = import.meta.env.VITE_API_URL || import.meta.env.VITE_GSM_API_URL;
+  if (explicit) return String(explicit).replace(/\/$/, '');
+  if (import.meta.env.DEV) return '';
+  if (typeof window !== 'undefined' && window.location?.protocol === 'file:') {
+    return 'http://127.0.0.1:6828';
+  }
+  return '';
+}
+
+export const API_BASE = resolveApiBase();
+
+export async function api(path, options = {}) {
+  const headers = { ...(options.headers || {}) };
+  const token = getToken();
+  if (token) headers.Authorization = `Bearer ${token}`;
+  if (options.body && typeof options.body === 'object' && !(options.body instanceof FormData)) {
+    headers['Content-Type'] = 'application/json';
+    options.body = JSON.stringify(options.body);
+  }
+  let res;
+  try {
+    res = await fetch(`${API_BASE}/api${path}`, { ...options, headers });
+  } catch (e) {
+    const err = new Error(humanizeClientError(e.message || 'Impossible de charger les données. Réessayer.'));
+    err.status = 0;
+    throw err;
+  }
+  const text = await res.text();
+  let data;
+  try {
+    data = text ? JSON.parse(text) : {};
+  } catch {
+    data = { error: text };
+  }
+  if (!res.ok) {
+    const err = new Error(humanizeClientError(data.error || res.statusText, res.status));
+    err.status = res.status;
+    err.data = data;
+    throw err;
+  }
+  return data;
+}
+
+export async function apiDownload(path, fileName) {
+  const headers = {};
+  const token = getToken();
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const res = await fetch(`${API_BASE}/api${path}`, { headers });
+  if (!res.ok) {
+    const text = await res.text();
+    throw new Error(text || res.statusText);
+  }
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = fileName || 'export.xlsx';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}

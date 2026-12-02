@@ -1,0 +1,258 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { api } from '../../api/client';
+import BackButton from '../../components/shared/BackButton';
+import Modal from '../../components/shared/Modal';
+import { useDataRefresh, usePaymentRefresh } from '../../context/DataRefreshContext';
+
+const PAY_STATUS = {
+  paye: { label: 'Payé', className: 'success' },
+  partiel: { label: 'Partiellement payé', className: 'info' },
+  non_paye: { label: 'À payer', className: 'warning' },
+};
+
+const VIEW_CONFIG = {
+  remaining: {
+    title: 'Professeurs à régler',
+    subtitle: 'Professeurs avec un reste à payer pour le mois sélectionné.',
+    filter: 'remaining',
+    countKey: 'remaining_count',
+    totalKey: 'remaining_total',
+    countLabel: 'professeurs à régler',
+    totalLabel: 'Total restant à payer',
+    empty: 'Aucun professeur à régler pour ce mois.',
+  },
+  paid: {
+    title: 'Professeurs payés',
+    subtitle: 'Professeurs entièrement réglés pour le mois sélectionné.',
+    filter: 'paid',
+    countKey: 'paid_count',
+    totalKey: null,
+    countLabel: 'professeurs payés',
+    totalLabel: null,
+    empty: 'Aucun professeur entièrement payé pour ce mois.',
+  },
+  all: {
+    title: 'Paie professeurs',
+    subtitle: 'Vue complète de la paie professeurs pour le mois sélectionné.',
+    filter: 'all',
+    countKey: 'remaining_count',
+    totalKey: 'remaining_total',
+    countLabel: 'professeurs à régler',
+    totalLabel: 'Total restant à payer',
+    empty: 'Aucun professeur actif.',
+  },
+};
+
+function formatMonthLabel(monthStr) {
+  const [y, m] = monthStr.split('-');
+  const d = new Date(Number(y), Number(m) - 1, 1);
+  return d.toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' });
+}
+
+export default function TeachersPayrollPage({ defaultView = 'remaining', embedded = false }) {
+  const nav = useNavigate();
+  const [params] = useSearchParams();
+  const view = params.get('view') || defaultView;
+  const config = VIEW_CONFIG[view] || VIEW_CONFIG.remaining;
+
+  const { notifyPaymentRecorded } = useDataRefresh();
+  const [month, setMonth] = useState(new Date().toISOString().slice(0, 7));
+  const [rows, setRows] = useState([]);
+  const [summary, setSummary] = useState(null);
+  const [period, setPeriod] = useState(null);
+  const [err, setErr] = useState(null);
+  const [payModal, setPayModal] = useState(null);
+  const [payAmount, setPayAmount] = useState('');
+
+  const load = useCallback(async () => {
+    setErr(null);
+    const data = await api(`/teacher-payments/monthly?month=${month}&filter=${config.filter}`);
+    setRows(data.rows || []);
+    setSummary(data.summary || null);
+    setPeriod({ start: data.period_start, end: data.period_end });
+  }, [month, config.filter]);
+
+  useEffect(() => {
+    load().catch((e) => setErr(e.message || 'Erreur'));
+  }, [load]);
+
+  usePaymentRefresh(() => {
+    load().catch(() => {});
+  });
+
+  const displayCount = useMemo(() => {
+    if (!summary) return rows.length;
+    if (view === 'paid') return summary.paid_count ?? rows.length;
+    if (view === 'remaining') return summary.remaining_count ?? rows.length;
+    return rows.length;
+  }, [summary, rows.length, view]);
+
+  function openPay(row) {
+    setPayModal(row);
+    setPayAmount(row.balance > 0 ? String(Math.round(row.balance)) : '');
+  }
+
+  async function confirmPay(e) {
+    e.preventDefault();
+    if (!payModal || !period) return;
+    setErr(null);
+    try {
+      await api('/teacher-payments', {
+        method: 'POST',
+        body: {
+          teacher_id: payModal.teacher_id,
+          amount: Number(payAmount),
+          period_start: period.start,
+          period_end: period.end,
+        },
+      });
+      setPayModal(null);
+      notifyPaymentRecorded();
+      await load();
+    } catch (e) {
+      setErr(e.message || 'Erreur');
+    }
+  }
+
+  function openTeacherDetail(teacherId) {
+    nav(`/adm/profs?tab=paie&teacher=${teacherId}&month=${month}`);
+  }
+
+  return (
+    <div>
+      <div className="topbar">
+        <div>
+          {!embedded && (
+            <>
+              <div className="nav-back-row">
+                <BackButton onClick={() => nav('/adm')} label="← Retour" ariaLabel="Retour au tableau de bord" />
+              </div>
+              <h2 style={{ margin: 0 }}>{config.title}</h2>
+            </>
+          )}
+          <p className="muted page-subtitle">
+            {formatMonthLabel(month)} — {config.subtitle}
+          </p>
+        </div>
+        <div className="field" style={{ margin: 0 }}>
+          <label>Mois</label>
+          <input type="month" value={month} onChange={(e) => setMonth(e.target.value)} />
+        </div>
+      </div>
+
+      {err && <div className="card toast-error">{err}</div>}
+
+      {summary && (
+        <div className="grid cols-2 kpi-row">
+          <div className="card stat stat-danger">
+            <div className="label">
+              {displayCount} {config.countLabel}
+            </div>
+            <div className="value">{displayCount}</div>
+          </div>
+          {config.totalKey && summary[config.totalKey] != null && (
+            <div className="card stat stat-warning">
+              <div className="label">{config.totalLabel}</div>
+              <div className="value">{Math.round(summary[config.totalKey])} DH</div>
+            </div>
+          )}
+        </div>
+      )}
+
+      <div className="card table-card">
+        <table className="table table-simple">
+          <thead>
+            <tr>
+              <th>Professeur</th>
+              <th>Classes</th>
+              <th>Matières</th>
+              <th>Élèves payés</th>
+              <th>Montant dû</th>
+              <th>Déjà payé</th>
+              <th>Reste</th>
+              <th>Statut</th>
+              <th>Action</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.length === 0 && (
+              <tr>
+                <td colSpan={9} className="empty-state">
+                  {config.empty}
+                </td>
+              </tr>
+            )}
+            {rows.map((r) => {
+              const st = PAY_STATUS[r.status] || PAY_STATUS.non_paye;
+              return (
+                <tr key={r.teacher_id}>
+                  <td>{r.teacher_name}</td>
+                  <td>{r.level_names || '—'}</td>
+                  <td>{r.subject_names || '—'}</td>
+                  <td>{r.paid_student_count ?? r.student_count} élève{(r.paid_student_count ?? r.student_count) > 1 ? 's' : ''} payé{(r.paid_student_count ?? r.student_count) > 1 ? 's' : ''}</td>
+                  <td>{Math.round(r.teacher_share)} DH</td>
+                  <td>{Math.round(r.paid)} DH</td>
+                  <td>{Math.round(r.balance)} DH</td>
+                  <td>
+                    <span className={`badge ${st.className}`}>{st.label}</span>
+                  </td>
+                  <td>
+                    <div className="action-group">
+                      {r.balance > 0.02 && (
+                        <button type="button" className="btn btn-sm" onClick={() => openPay(r)}>
+                          Payer
+                        </button>
+                      )}
+                      <button type="button" className="btn secondary btn-sm" onClick={() => openTeacherDetail(r.teacher_id)}>
+                        Voir
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+
+      {payModal && period && (
+        <Modal title="Payer le professeur" onClose={() => setPayModal(null)}>
+          <div className="payment-summary">
+            <p>
+              <strong>Professeur :</strong> {payModal.teacher_name}
+            </p>
+            <p>
+              <strong>Mois :</strong> {formatMonthLabel(month)}
+            </p>
+            <p>
+              <strong>Montant dû :</strong> {Math.round(payModal.teacher_share)} DH
+            </p>
+            <p>
+              <strong>Déjà payé :</strong> {Math.round(payModal.paid)} DH
+            </p>
+            <p>
+              <strong>Reste :</strong> {Math.round(payModal.balance)} DH
+            </p>
+          </div>
+          <form onSubmit={confirmPay}>
+            <div className="field">
+              <label>Montant versé</label>
+              <input
+                type="number"
+                min="0"
+                step="1"
+                value={payAmount}
+                onChange={(e) => setPayAmount(e.target.value)}
+                required
+              />
+            </div>
+            <button type="submit" className="btn btn-lg">
+              Confirmer le paiement
+            </button>
+          </form>
+        </Modal>
+      )}
+    </div>
+  );
+}

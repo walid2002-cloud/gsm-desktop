@@ -1,0 +1,84 @@
+{
+  "name": "gsm-school-desktop",
+  "version": "1.0.0",
+  "private": true,
+  "author": "GSM",
+  "description": "GSM — Gestion du centre de soutien (web et desktop)",
+  "main": "main-process/main.cjs",
+  "scripts": {
+    "postinstall": "electron-rebuild -f -w better-sqlite3",
+    "predev": "node scripts/kill-dev-ports.cjs",
+    "dev": "concurrently --kill-others-on-fail -n server,client,electron -c blue,green,magenta \"npm run dev:server\" \"npm run dev:client\" \"npm run dev:electron\"",
+    "web": "node scripts/kill-dev-ports.cjs && concurrently --kill-others-on-fail -n server,client -c blue,green \"npm run dev:server:web\" \"npm run dev:client:web\"",
+    "dev:server": "node scripts/run-dev-server.cjs",
+    "dev:server:web": "node scripts/run-dev-server.cjs --web",
+    "dev:client": "vite --config client/vite.config.js",
+    "dev:client:web": "GSM_WEB=1 vite --config client/vite.config.js --host",
+    "dev:electron": "node scripts/wait-electron-dev.cjs",
+    "build:client": "vite build --config client/vite.config.js",
+    "build": "npm run build:client && electron-builder",
+    "start": "node scripts/run-electron-start.cjs",
+    "start:web": "npm run build:client && node scripts/run-web-server.cjs",
+    "pack": "npm run build:client && electron-builder --dir",
+    "dist": "npm run build:client && electron-builder",
+    "test:pdf": "electron scripts/test-pdf-report.cjs",
+    "test:api": "node scripts/run-api-tests.cjs",
+    "reset:demo": "node scripts/run-reset-demo.cjs",
+    "seed:demo": "npm run reset:demo",
+    "seed:teachers": "node scripts/run-seed-teachers.cjs",
+    "seed:history": "node scripts/run-seed-history.cjs",
+    "complete:demo": "npm run seed:teachers && npm run seed:history",
+    "migrate:filiere": "node scripts/run-migrate-filiere.cjs"
+  },
+  "dependencies": {
+    "bcryptjs": "^2.4.3",
+    "better-sqlite3": "^11.7.0",
+    "cors": "^2.8.5",
+    "express": "^4.21.2",
+    "jsonwebtoken": "^9.0.2",
+    "xlsx": "^0.18.5"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^5.2.0",
+    "@electron/rebuild": "^3.7.1",
+    "concurrently": "^9.1.0",
+    "electron": "^33.4.11",
+    "electron-builder": "^25.1.8",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "react-router-dom": "^6.28.0",
+    "vite": "^8.0.13",
+    "wait-on": "^8.0.1"
+  },
+  "build": {
+    "appId": "com.gsm.school",
+    "productName": "GSM",
+    "copyright": "GSM",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "main-process/**/*",
+      "server/**/*",
+      "client/dist/**/*",
+      "build/icon.png",
+      "package.json"
+    ],
+    "asarUnpack": [
+      "**/node_modules/better-sqlite3/**/*"
+    ],
+    "mac": {
+      "target": "dmg",
+      "category": "public.app-category.education",
+      "icon": "build/icon.png"
+    },
+    "win": {
+      "target": "nsis",
+      "icon": "build/icon.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    }
+  }
+}

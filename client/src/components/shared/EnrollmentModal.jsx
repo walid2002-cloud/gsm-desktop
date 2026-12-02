@@ -1,0 +1,179 @@
+import React, { useEffect, useState } from 'react';
+import Modal from './Modal';
+import { api } from '../../api/client';
+import { formatDateFr } from '../../utils/whatsapp';
+import { useDataRefresh } from '../../context/DataRefreshContext';
+import { formatMoney } from '../../utils/format';
+
+export default function EnrollmentModal({
+  open,
+  onClose,
+  student,
+  editSubscriptionId,
+  presetSubjectIds = [],
+  confirmTitle,
+  onSuccess,
+}) {
+  const [subjects, setSubjects] = useState([]);
+  const [subjectIds, setSubjectIds] = useState([]);
+  const [monthlyPrice, setMonthlyPrice] = useState('');
+  const [preview, setPreview] = useState(null);
+  const [err, setErr] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const { notifyPaymentRecorded } = useDataRefresh();
+  const isEdit = !!editSubscriptionId;
+
+  const enrollDate = student?.enrollment_date?.slice(0, 10) || new Date().toISOString().slice(0, 10);
+
+  useEffect(() => {
+    if (!open || !student?.level_id) return;
+    api('/subjects/by-level/' + student.level_id)
+      .then((r) => setSubjects(r.subjects || []))
+      .catch(() => setSubjects([]));
+  }, [open, student?.level_id]);
+
+  useEffect(() => {
+    if (!open || !isEdit || !editSubscriptionId) return;
+    api(`/subscriptions/${editSubscriptionId}/detail`)
+      .then((d) => {
+        setMonthlyPrice(String(d.subscription.total_price));
+        const existing = (d.subjects || []).map((s) => s.subject_id);
+        const merged = [...new Set([...existing, ...presetSubjectIds.map(Number)])];
+        setSubjectIds(merged);
+      })
+      .catch(() => {});
+  }, [open, isEdit, editSubscriptionId, presetSubjectIds]);
+
+  useEffect(() => {
+    if (!open || !student?.level_id || !subjectIds.length) return;
+    const q = subjectIds.join(',');
+    api(`/enrollment/suggest-pack?level_id=${student.level_id}&subject_ids=${q}`)
+      .then((d) => {
+        if (d.suggested_price != null) {
+          setMonthlyPrice((prev) => (prev === '' ? String(d.suggested_price) : prev));
+        }
+      })
+      .catch(() => {});
+  }, [open, student?.level_id, subjectIds]);
+
+  useEffect(() => {
+    if (!open) return;
+    if (!enrollDate || !monthlyPrice) {
+      setPreview(null);
+      return;
+    }
+    api(`/enrollment/preview-payment?enrollment_date=${enrollDate}&monthly_price=${monthlyPrice}`)
+      .then(setPreview)
+      .catch(() => setPreview(null));
+  }, [open, enrollDate, monthlyPrice]);
+
+  useEffect(() => {
+    if (!open) {
+      setSubjectIds([]);
+      setMonthlyPrice('');
+      setPreview(null);
+      setErr(null);
+    }
+  }, [open]);
+
+  if (!open || !student) return null;
+
+  function toggleSubject(id) {
+    const set = new Set(subjectIds);
+    if (set.has(id)) set.delete(id);
+    else set.add(id);
+    setSubjectIds([...set]);
+  }
+
+  async function submit(e) {
+    e.preventDefault();
+    setErr(null);
+    if (!subjectIds.length) return setErr('Choisissez au moins une matière.');
+    if (!monthlyPrice) return setErr('Indiquez le prix mensuel.');
+    setLoading(true);
+    try {
+      if (isEdit) {
+        await api(`/subscriptions/${editSubscriptionId}`, {
+          method: 'PATCH',
+          body: {
+            subject_ids: subjectIds,
+            total_price: Number(monthlyPrice),
+          },
+        });
+      } else {
+        await api('/subscriptions', {
+          method: 'POST',
+          body: {
+            student_id: student.id,
+            level_id: student.level_id,
+            subject_ids: subjectIds,
+            total_price: Number(monthlyPrice),
+            start_date: enrollDate,
+            enrollment_date: enrollDate,
+          },
+        });
+      }
+      notifyPaymentRecorded();
+      onSuccess?.();
+      onClose();
+    } catch (e) {
+      setErr(e.message || 'Erreur');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <Modal title={confirmTitle || (isEdit ? 'Modifier inscription' : 'Inscrire cet élève')} onClose={onClose} wide>
+      <div className="enrollment-header">
+        <p><strong>Nom :</strong> {student.full_name}</p>
+        <p><strong>Niveau :</strong> {student.level_name}</p>
+      </div>
+
+      {err && <p className="form-error">{err}</p>}
+
+      <form onSubmit={submit}>
+        <div className="field">
+          <label>Matières *</label>
+          <div className="subject-chips">
+            {subjects.length === 0 && <p className="muted">Aucune matière pour ce niveau.</p>}
+            {subjects.map((s) => (
+              <label key={s.id} className={`chip ${subjectIds.includes(s.id) ? 'active' : ''}`}>
+                <input
+                  type="checkbox"
+                  checked={subjectIds.includes(s.id)}
+                  onChange={() => toggleSubject(s.id)}
+                />
+                {s.name}
+              </label>
+            ))}
+          </div>
+        </div>
+
+        <div className="field">
+          <label>Prix mensuel total (DH) *</label>
+          <input
+            type="number"
+            min="0"
+            step="1"
+            value={monthlyPrice}
+            onChange={(e) => setMonthlyPrice(e.target.value)}
+            required
+          />
+        </div>
+
+        {preview && !isEdit && (
+          <div className="card preview-box">
+            <p><strong>Prix mensuel :</strong> {formatMoney(monthlyPrice)}</p>
+            <p><strong>À payer aujourd'hui :</strong> {formatMoney(preview.amountDueToday)}</p>
+            <p><strong>Prochaine échéance :</strong> {formatDateFr(preview.nextDueDate)}</p>
+          </div>
+        )}
+
+        <button type="submit" className="btn btn-lg" disabled={loading}>
+          {loading ? 'Enregistrement…' : "Valider l'inscription"}
+        </button>
+      </form>
+    </Modal>
+  );
+}
