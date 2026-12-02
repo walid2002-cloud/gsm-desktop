@@ -31,6 +31,7 @@
     "migrate:filiere": "node scripts/run-migrate-filiere.cjs",
     "prepare:center": "node scripts/run-prepare-center-start.cjs",
     "migrate:postgres": "node scripts/run-migrate-to-postgres.cjs",
+    "check:center-db": "node scripts/run-check-center-db.cjs",
     "compare:sqlite-backup": "node scripts/run-compare-sqlite-backup.cjs",
     "verify:local": "node scripts/run-verify-business-read.cjs",
     "start:api": "node server/src/index.js"

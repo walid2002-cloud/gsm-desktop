@@ -98,8 +98,21 @@ async function main() {
 
   const sqlite = new Database(src, { readonly: true, fileMustExist: true });
   const before = counts(sqlite, (t) => sqlite.prepare(`SELECT COUNT(*) AS c FROM ${t}`).get().c);
+  const users = sqlite
+    .prepare(`SELECT username, role, status FROM users WHERE status = 'active' ORDER BY role, username`)
+    .all();
   console.log('SQLite :', src);
   console.log('Comptes avant import :', before);
+  console.log('Utilisateurs actifs :', users.map((u) => `${u.username}/${u.role}`).join(', '));
+
+  const expectEmptyStudents = process.env.GSM_EXPECT_EMPTY_STUDENTS !== '0';
+  if (expectEmptyStudents && (Number(before.students) > 0 || Number(before.payments) > 0)) {
+    console.error(
+      'Refus : la SQLite source contient des élèves ou des encaissements. Le centre doit démarrer à 0. (GSM_EXPECT_EMPTY_STUDENTS=0 pour forcer.)'
+    );
+    sqlite.close();
+    process.exit(2);
+  }
 
   const ssl =
     /localhost|127\.0\.0\.1/i.test(databaseUrl) || databaseUrl.includes('sslmode=disable')
@@ -109,6 +122,26 @@ async function main() {
 
   const schema = fs.readFileSync(path.join(__dirname, '..', 'server', 'src', 'db', 'schema.pg.sql'), 'utf8');
   await pool.query(schema);
+
+  async function pgCount(table) {
+    try {
+      const r = await pool.query(`SELECT COUNT(*)::int AS c FROM ${quoteIdent(table)}`);
+      return r.rows[0].c;
+    } catch {
+      return 0;
+    }
+  }
+  const pgStudents = await pgCount('students');
+  const pgPayments = await pgCount('payments');
+  console.log('PostgreSQL avant import : élèves=', pgStudents, 'paiements=', pgPayments);
+  if (expectEmptyStudents && (pgStudents > 0 || pgPayments > 0)) {
+    console.error(
+      'Refus : PostgreSQL a déjà des élèves ou des encaissements. Import annulé (SQLite inchangée).'
+    );
+    await pool.end();
+    sqlite.close();
+    process.exit(2);
+  }
 
   const report = { sqlite: src, before, tables: {}, after: null, ok: false };
 

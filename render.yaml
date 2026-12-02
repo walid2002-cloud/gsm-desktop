@@ -24,5 +24,6 @@ services:
         sync: false
       - key: GSM_DEFAULT_SECRETARY_PASSWORD
         sync: false
+      # Renseigner https://gsm-desktop.vercel.app dans le tableau de bord Render
       - key: CORS_ORIGIN
         sync: false

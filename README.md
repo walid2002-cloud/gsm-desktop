@@ -173,48 +173,64 @@ Copier `.env.example` vers `.env` (fichier ignoré par Git). Ne jamais committer
 | `GSM_DEFAULT_ADMIN_PASSWORD` | Mot de passe admin initial — **requis** en remote |
 | `GSM_DEFAULT_SECRETARY_PASSWORD` | Mot de passe secrétaire initial (optionnel en remote ; ignoré s’il est vide) |
 | `CORS_ORIGIN` | Origine(s) du frontend Vercel, séparées par des virgules |
-| `VITE_API_URL` | URL publique de l’API, injectée au **build** du client Vercel |
+| `API_URL` / `GSM_API_URL` | URL HTTPS de l’API persistante — **variable serveur Vercel** (proxy `/api`), jamais `VITE_` |
+| `VITE_API_URL` | Dev local uniquement. Ne pas la définir sur Vercel (elle irait dans le JS du navigateur) |
 
 ---
 
-## Utilisation distante (Vercel + PostgreSQL)
+## Utilisation distante (Vercel + API persistante + PostgreSQL)
 
-L’interface React peut être déployée sur **Vercel** (statique). L’API Express **n’est pas adaptée au plan Hobby Vercel** : `better-sqlite3` / `worker_threads`, transactions et délai 10 s. Héberger l’API sur un Node persistant (**Render**, Railway, Fly.io) avec le `Dockerfile` ou `render.yaml`, et une base **PostgreSQL** (Neon, Supabase, Render Postgres, etc.).
+L’interface React est sur **Vercel** (statique + proxy `/api`). L’API Express **n’est pas déployée comme Function Vercel** : SQLite est synchrone (`better-sqlite3`) et PostgreSQL passe par `worker_threads` + `Atomics.wait`. Il faut un **processus Node persistant**.
+
+Héberger l’API avec le `Dockerfile` ou `render.yaml` (**Render**, Railway, Fly.io) et une base **PostgreSQL** (Neon, Supabase, Render Postgres). Ne jamais stocker les données dans un fichier SQLite sur Vercel.
+
+Le site public **n’est pas prêt pour les vraies données** tant que login, rôles, création d’élève, paiement et persistance après redéploiement n’ont pas été vérifiés en ligne.
 
 ### 1. PostgreSQL
 
-Créer une base vide, récupérer `DATABASE_URL`, renseigner les secrets API.
+Créer une base **vide**, copier `DATABASE_URL` (secret, hors Git).
 
-### 2. Migrer les données locales (sans toucher à la SQLite)
+Contrôler la source locale (0 élève / 0 encaissement, profs et comptes conservés) :
 
-Une sauvegarde doit exister dans `backups/` (ignoré par Git). Puis :
+```bash
+npm run check:center-db
+```
+
+### 2. Migrer (SQLite lue en lecture seule)
 
 ```bash
 DATABASE_URL='postgres://…' npm run migrate:postgres
 ```
 
-Le script est **idempotent** (ON CONFLICT sur les identifiants), conserve les relations, et écrit un rapport de comptes dans `backups/`. Relancer ne crée pas de doublons d’id.
+Par défaut le script **refuse** si la SQLite ou PostgreSQL contient déjà des élèves/paiements (`GSM_EXPECT_EMPTY_STUDENTS=0` pour forcer). Idempotent (ON CONFLICT). Rapport dans `backups/` (gitignoré). Les empreintes bcrypt des comptes sont copiées, jamais le mot de passe en clair.
 
-Comparer live et sauvegarde sans PostgreSQL :
+### 3. API (Render / Docker)
 
-```bash
-npm run compare:sqlite-backup
-```
+Variables **runtime** (secrets dans le tableau de bord, pas GitHub) :
 
-La base SQLite Electron **n’est ni supprimée ni remplacée**.
+- `DATABASE_URL`
+- `GSM_JWT_SECRET` (long, aléatoire)
+- `CORS_ORIGIN=https://gsm-desktop.vercel.app`
+- `APP_MODE=remote`
+- `GSM_WEB=1`
+- `GSM_SKIP_ELECTRON_REBUILD=1`
 
-### 3. Frontend Vercel
+`GSM_DEFAULT_ADMIN_PASSWORD` n’est requis que si PostgreSQL n’a **aucun** utilisateur (après migration, les 3 comptes existent déjà).
 
-- Root : ce dépôt
-- Build : `npm run build:client`
-- Output : `client/dist`
-- Variable de **build** : `VITE_API_URL` = URL HTTPS de l’API Render (ou équivalent)
+Contrôle : `https://<api>/api/health` doit renvoyer `"engine":"postgres"`.
 
-### 4. API (Render / Docker)
+### 4. Brancher Vercel (sans secret dans le navigateur)
 
-Variables runtime : `DATABASE_URL`, `GSM_JWT_SECRET`, `GSM_DEFAULT_ADMIN_PASSWORD`, `CORS_ORIGIN` (URL Vercel), `APP_MODE=remote`, `GSM_WEB=1`, `GSM_SKIP_ELECTRON_REBUILD=1`. Optionnel : `GSM_SERVE_CLIENT=1` si l’API sert aussi `client/dist`.
+Dans Vercel → Settings → Environment Variables, Production :
 
-Tant que la base hébergée, la migration et le site public n’ont pas été vérifiés, le déploiement distant n’est **pas** terminé.
+- `API_URL` = `https://<votre-api>` (ex. `https://gsm-api.onrender.com`)
+- **Ne pas** créer `VITE_API_URL`, `DATABASE_URL` ni `GSM_JWT_SECRET` côté build frontend
+
+Redéployer. Le navigateur continue d’appeler `https://gsm-desktop.vercel.app/api/…` ; la Function proxy joint l’API.
+
+### 5. Vérifications avant d’utiliser de vraies données
+
+Connexion des deux ADMIN et de la SECRÉTAIRE, droits (la secrétaire ne voit pas les % / rémunérations profs), création d’un élève, un paiement, puis **nouveau déploiement** et re-contrôle que les données sont toujours là.
 
 ---
 
