@@ -2,6 +2,7 @@ import React from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { useAuth } from './auth/AuthContext';
 import Login from './pages/Login';
+import ForceChangePassword from './pages/ForceChangePassword';
 import Shell from './layouts/Shell';
 import SecDashboard from './pages/secretary/Dashboard';
 import SecStudents from './pages/secretary/Students';
@@ -24,6 +25,7 @@ function Private({ role, children }) {
   const { user, loading } = useAuth();
   if (loading) return <div className="login-wrap">Chargement…</div>;
   if (!user) return <Navigate to="/login" replace />;
+  if (user.must_change_password) return <Navigate to="/change-password" replace />;
   if (role && user.role !== role) return <Navigate to={user.role === 'ADMIN' ? '/adm' : '/sec'} replace />;
   return children;
 }
@@ -52,6 +54,7 @@ export default function App() {
   return (
     <Routes>
       <Route path="/login" element={<Login />} />
+      <Route path="/change-password" element={<ForceChangePassword />} />
       <Route
         path="/sec"
         element={

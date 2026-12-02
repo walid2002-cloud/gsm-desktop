@@ -36,6 +36,14 @@ router.get('/suggest-pack', (req, res) => {
     const rates = getPackSubjectRates(pack.id);
     validation = validatePackTotals(pack.pack_price, rates);
   }
+  if (req.user.role !== 'ADMIN') {
+    return res.json({
+      suggested_price,
+      pack: pack
+        ? { id: pack.id, name: pack.name, pack_price: pack.pack_price, pack_type: pack.pack_type }
+        : null,
+    });
+  }
   res.json({ pack, suggested_price, validation });
 });
 

@@ -28,6 +28,14 @@ export function AuthProvider({ children }) {
         setToken(data.token);
         setUser(data.user);
       },
+      async changePassword(currentPassword, newPassword) {
+        const data = await api('/auth/change-password', {
+          method: 'POST',
+          body: { current_password: currentPassword, new_password: newPassword },
+        });
+        if (data.token) setToken(data.token);
+        setUser(data.user);
+      },
       logout() {
         setToken(null);
         setUser(null);

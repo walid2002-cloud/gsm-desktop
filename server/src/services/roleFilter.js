@@ -2,7 +2,18 @@
 
 function stripSubjectFinancials(line, isAdmin) {
   if (isAdmin) return line;
-  const { teacher_amount, teacher_percentage, school_amount, teacher_id, ...rest } = line;
+  const {
+    teacher_amount,
+    teacher_percentage,
+    school_amount,
+    remuneration_mode,
+    fixed_amount_per_student,
+    percentage_override,
+    default_percentage,
+    remuneration_label,
+    remuneration_type,
+    ...rest
+  } = line;
   return rest;
 }
 

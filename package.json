@@ -29,6 +29,7 @@
     "seed:history": "node scripts/run-seed-history.cjs",
     "complete:demo": "npm run seed:teachers && npm run seed:history",
     "migrate:filiere": "node scripts/run-migrate-filiere.cjs",
+    "prepare:center": "node scripts/run-prepare-center-start.cjs",
     "migrate:postgres": "node scripts/run-migrate-to-postgres.cjs",
     "compare:sqlite-backup": "node scripts/run-compare-sqlite-backup.cjs",
     "verify:local": "node scripts/run-verify-business-read.cjs",

@@ -325,7 +325,14 @@ router.get('/:id/detail-full', (req, res) => {
       .all(sub.id);
     if (!isAdmin) {
       lines = lines.map((row) => {
-        const { teacher_amount, teacher_percentage, school_amount, teacher_id, teacher_name, ...rest } = row;
+        const {
+          teacher_amount,
+          teacher_percentage,
+          school_amount,
+          remuneration_mode,
+          fixed_amount_per_student,
+          ...rest
+        } = row;
         return rest;
       });
     }

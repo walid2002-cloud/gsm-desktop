@@ -12,6 +12,7 @@ const { roundMoney } = require('../server/src/services/money');
 const { computePaymentStatusWithPartial } = require('../server/src/services/paymentStatus');
 const { logRemunerationChange } = require('../server/src/services/remunerationHistory');
 const { isUsableLevel } = require('../server/src/services/activeLevels');
+const { refuseDemoSeed } = require('./refuse-demo-seed.cjs');
 
 const stats = {
   students: 0,
@@ -539,6 +540,7 @@ function seedFirstPaymentShowcase(adminId) {
 }
 
 function main() {
+  refuseDemoSeed(db);
   console.log('=== Reset données démo GSM ===\n');
 
   const adminId = getAdminUserId();

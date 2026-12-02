@@ -23,6 +23,11 @@ if (process.env.NODE_ENV === 'production' && !force) {
   console.error('Relancez avec : npm run reset:demo -- --force\n');
   process.exit(1);
 }
+if (process.env.GSM_ALLOW_DEMO_SEED !== '1') {
+  console.error('\n⚠️  REFUS : seed démo bloqué après préparation du centre.');
+  console.error('Pour un jeu de test volontaire uniquement : GSM_ALLOW_DEMO_SEED=1 npm run reset:demo\n');
+  process.exit(1);
+}
 
 const dbPath = getGsmPrimaryDbPath();
 fs.mkdirSync(path.dirname(dbPath), { recursive: true });

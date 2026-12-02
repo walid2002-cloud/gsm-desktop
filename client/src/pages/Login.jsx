@@ -8,12 +8,13 @@ import { useI18n } from '../i18n/LanguageContext';
 export default function Login() {
   const { user, login } = useAuth();
   const { t } = useI18n();
-  const [username, setUsername] = useState('admin');
+  const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
   if (user) {
+    if (user.must_change_password) return <Navigate to="/change-password" replace />;
     return <Navigate to={user.role === 'ADMIN' ? '/adm' : '/sec'} replace />;
   }
 
@@ -43,8 +44,14 @@ export default function Login() {
         <LanguageSwitcher />
         <form onSubmit={onSubmit} style={{ marginTop: 12 }}>
           <div className="field">
-            <label>{t('username')}</label>
-            <input value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" />
+            <label>{t('email')}</label>
+            <input
+              type="email"
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
+              autoComplete="username"
+              required
+            />
           </div>
           <div className="field">
             <label>{t('password')}</label>
@@ -53,6 +60,7 @@ export default function Login() {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               autoComplete="current-password"
+              required
             />
           </div>
           {error && (
@@ -62,11 +70,6 @@ export default function Login() {
             {busy ? t('signingIn') : t('signIn')}
           </button>
         </form>
-        <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 16, lineHeight: 1.55 }}>
-          Comptes locaux : utilisateurs <code style={{ fontSize: 11 }}>admin</code> et{' '}
-          <code style={{ fontSize: 11 }}>secretaire</code>. Les mots de passe initiaux sont ceux définis à
-          l’installation (variables d’environnement). Changez-les après la première connexion.
-        </div>
       </div>
     </div>
   );

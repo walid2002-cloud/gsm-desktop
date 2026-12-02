@@ -14,6 +14,7 @@ const { refreshMonthlyStatuses } = require('../server/src/services/monthlyBillin
 const { teacherPayrollSynthesis } = require('../server/src/services/teacherPayroll');
 const { monthToPeriod, monthlyPayrollByTeacher } = require('../server/src/services/teacherStats');
 const { schoolShareForPeriod } = require('../server/src/services/revenue');
+const { refuseDemoSeed } = require('./refuse-demo-seed.cjs');
 
 const HISTORY_MONTHS = 25;
 const PAY_DAYS = [1, 3, 5, 8, 10, 15, 20, 25];
@@ -694,6 +695,7 @@ function verifyDashboard(today) {
 }
 
 function main() {
+  refuseDemoSeed(db);
   if (process.env.NODE_ENV === 'production' && !process.argv.includes('--force')) {
     console.error('❌ Refusé en production (utilisez --force si nécessaire).');
     process.exit(1);

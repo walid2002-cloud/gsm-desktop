@@ -271,11 +271,17 @@ function seedIfEmpty() {
   const count = db.prepare('SELECT COUNT(*) AS c FROM users').get().c;
   if (count > 0) return;
 
-  const defaultPass = localOrRequiredSecret('GSM_DEFAULT_ADMIN_PASSWORD', 'AdminGSM2026!');
-  const hash = bcrypt.hashSync(defaultPass, 10);
-  db.prepare(
-    `INSERT INTO users (name, username, password_hash, role, status) VALUES (?, ?, ?, 'ADMIN', 'active')`
-  ).run('Administrateur GSM', 'admin', hash);
+  const defaultPass = process.env.GSM_DEFAULT_ADMIN_PASSWORD;
+  if (!defaultPass) {
+    if (isRemoteMode()) {
+      throw new Error('GSM_DEFAULT_ADMIN_PASSWORD est requis en production / PostgreSQL.');
+    }
+  } else {
+    const hash = bcrypt.hashSync(defaultPass, 10);
+    db.prepare(
+      `INSERT INTO users (name, username, password_hash, role, status, must_change_password) VALUES (?, ?, ?, 'ADMIN', 'active', 0)`
+    ).run('Administrateur GSM', 'admin', hash);
+  }
 
   const levels = [
     ...DEFAULT_PRIMAIRE_LEVEL_NAMES.map((n) => ['primaire', n]),
@@ -339,39 +345,15 @@ function ensureDefaultLevelSubjectLinks() {
  * qui ne correspond pas au mot de passe documenté (bases de test / anciennes versions), on le réaligne une fois.
  */
 function ensureDefaultSecretaryUser() {
-  const pass = process.env.GSM_DEFAULT_SECRETARY_PASSWORD
-    || (isRemoteMode() ? null : 'SecretaireGSM2026!');
+  const hasSecretary = db.prepare(`SELECT id FROM users WHERE role = 'SECRETAIRE'`).get();
+  if (hasSecretary) return;
+  if (db.prepare(`SELECT 1 FROM settings WHERE key = ?`).get('gsm.center_live_v1')) return;
+  const pass = process.env.GSM_DEFAULT_SECRETARY_PASSWORD;
   if (!pass) return;
   const hash = bcrypt.hashSync(pass, 10);
-
-  let row = db.prepare(`SELECT id, password_hash FROM users WHERE lower(trim(username)) = 'secretaire'`).get();
-  if (!row) {
-    db.prepare(
-      `INSERT INTO users (name, username, password_hash, role, status) VALUES (?, ?, ?, 'SECRETAIRE', 'active')`
-    ).run('Secrétaire GSM', 'secretaire', hash);
-    row = db.prepare(`SELECT id, password_hash FROM users WHERE lower(trim(username)) = 'secretaire'`).get();
-    try {
-      db.prepare(`INSERT INTO activity_logs (user_id, action, details) VALUES (NULL, 'bootstrap_secretary', ?)`).run(
-        'Compte secrétaire par défaut créé (username: secretaire).'
-      );
-    } catch {
-      /* ignore */
-    }
-  }
-
-  const migKey = 'gsm.secretary_default_password_sync_v1';
-  const migrated = db.prepare(`SELECT 1 FROM settings WHERE key = ?`).get(migKey);
-  if (!migrated && row && !bcrypt.compareSync(pass, row.password_hash)) {
-    db.prepare(`UPDATE users SET password_hash = ?, status = 'active' WHERE id = ?`).run(hash, row.id);
-    try {
-      db.prepare(`INSERT INTO activity_logs (user_id, action, details) VALUES (NULL, 'bootstrap_secretary', ?)`).run(
-        'Mot de passe du compte secretaire réaligné sur le mot de passe par défaut (migration unique).'
-      );
-    } catch {
-      /* ignore */
-    }
-  }
-  db.prepare(`INSERT OR IGNORE INTO settings (key, value) VALUES (?, '1')`).run(migKey);
+  db.prepare(
+    `INSERT INTO users (name, username, password_hash, role, status, must_change_password) VALUES (?, ?, ?, 'SECRETAIRE', 'active', 0)`
+  ).run('Secrétaire GSM', 'secretaire', hash);
 }
 
 const { applyV2Migrations } = require('./migrationsV2');

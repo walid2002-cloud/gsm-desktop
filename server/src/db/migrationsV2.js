@@ -238,7 +238,12 @@ function migrateIndependentCourses(db) {
   }
 }
 
+function migrateAuth(db) {
+  addColumnIfMissing(db, 'users', 'must_change_password', 'INTEGER NOT NULL DEFAULT 0');
+}
+
 function applyV2Migrations(db) {
+  migrateAuth(db);
   if (db.engine === 'postgres') {
     normalizeDueDatesToFirstOfMonth(db);
     migrateIndependentCourses(db);

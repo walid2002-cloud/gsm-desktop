@@ -9,8 +9,11 @@ router.use(authMiddleware, requireRole('ADMIN'));
 
 router.get('/', (req, res) => {
   const users = db
-    .prepare(`SELECT id, name, username, role, status, created_at FROM users ORDER BY role, name`)
-    .all();
+    .prepare(
+      `SELECT id, name, username, role, status, must_change_password, created_at FROM users ORDER BY role, name`
+    )
+    .all()
+    .map((u) => ({ ...u, must_change_password: Number(u.must_change_password) === 1 }));
   res.json({ users });
 });
 
@@ -26,7 +29,7 @@ router.post('/', (req, res) => {
   try {
     const r = db
       .prepare(
-        `INSERT INTO users (name, username, password_hash, role, status) VALUES (?,?,?,?, 'active')`
+        `INSERT INTO users (name, username, password_hash, role, status, must_change_password) VALUES (?,?,?,?, 'active', 1)`
       )
       .run(name.trim(), username.trim(), hash, role);
     logActivity(req.user.id, 'user_created', { id: r.lastInsertRowid, username });
@@ -39,13 +42,13 @@ router.post('/', (req, res) => {
 router.patch('/:id', (req, res) => {
   const u = db.prepare(`SELECT * FROM users WHERE id = ?`).get(req.params.id);
   if (!u) return res.status(404).json({ error: 'Utilisateur introuvable' });
-  if (u.role === 'ADMIN' && Number(req.params.id) !== req.user.id) {
-    return res.status(400).json({ error: 'Modification admin limitée' });
-  }
   const { name, status, password } = req.body || {};
   if (password) {
     const hash = bcrypt.hashSync(password, 10);
-    db.prepare(`UPDATE users SET password_hash = ? WHERE id = ?`).run(hash, req.params.id);
+    db.prepare(`UPDATE users SET password_hash = ?, must_change_password = 1 WHERE id = ?`).run(
+      hash,
+      req.params.id
+    );
   }
   if (name) db.prepare(`UPDATE users SET name = ? WHERE id = ?`).run(name.trim(), req.params.id);
   if (status && u.role === 'SECRETAIRE') {

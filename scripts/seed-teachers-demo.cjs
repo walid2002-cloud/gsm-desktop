@@ -9,6 +9,7 @@ const { db } = require('../server/src/db/database');
 const { resolveFixedRate, normalizeSubject } = require('../server/src/services/teacherRates');
 const { logRemunerationChange } = require('../server/src/services/remunerationHistory');
 const { roundMoney } = require('../server/src/services/money');
+const { refuseDemoSeed } = require('./refuse-demo-seed.cjs');
 
 const stats = {
   teachers_created: 0,
@@ -216,6 +217,7 @@ function backfillSubscriptionSubjects() {
 }
 
 function main() {
+  refuseDemoSeed(db);
   console.log('=== Complément professeurs + rémunération GSM ===\n');
 
   const adminId = getAdminUserId();

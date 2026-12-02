@@ -139,7 +139,17 @@ router.get('/:id/detail', (req, res) => {
     )
     .all(req.params.id);
   if (!isAdmin) {
-    lines = lines.map(({ teacher_amount, teacher_percentage, school_amount, teacher_id, ...rest }) => rest);
+    lines = lines.map(
+      ({
+        teacher_amount,
+        teacher_percentage,
+        school_amount,
+        teacher_id,
+        remuneration_mode,
+        fixed_amount_per_student,
+        ...rest
+      }) => rest
+    );
   }
   const pays = db
     .prepare(`SELECT * FROM payments WHERE subscription_id = ? ORDER BY payment_date DESC, id DESC`)
