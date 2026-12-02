@@ -1,6 +1,6 @@
-function humanizeClientError(message, status) {
+function humanizeClientError(message, status, code) {
   const raw = String(message || '');
-  const blob = raw.toUpperCase();
+  const blob = `${code || ''} ${raw}`.toUpperCase();
   if (blob.includes('SQLITE_CONSTRAINT_FOREIGNKEY') || blob.includes('FOREIGN KEY') || blob.includes('23503')) {
     return 'Impossible de supprimer cet élément car il possède déjà un historique.';
   }
@@ -12,10 +12,18 @@ function humanizeClientError(message, status) {
   }
   if (status === 401) return 'Session expirée. Reconnectez-vous.';
   if (status === 403) return 'Vous n’avez pas l’autorisation pour cette action.';
+  if (
+    status === 503 ||
+    blob.includes('API_NOT_CONFIGURED') ||
+    blob.includes('API_UNREACHABLE') ||
+    (status === 404 && /NOT_FOUND|COULD NOT BE FOUND/.test(blob))
+  ) {
+    return 'Le serveur GSM n’est pas connecté à ce site. Utilisez l’application locale (npm run web).';
+  }
   if (status === 404) return raw && raw.length < 120 ? raw : 'Élément introuvable.';
   if (status === 423) return raw || 'Ce mois est clôturé. Réouvrez-le pour modifier les paiements.';
   if (/FAILED TO FETCH|NETWORKERROR|LOAD FAILED|ECONNREFUSED/.test(blob)) {
-    return 'Impossible de charger les données. Réessayer.';
+    return 'Le serveur GSM n’est pas joignable. Sur le site Vercel, l’API n’est pas encore hébergée — utilisez l’application locale (npm run web).';
   }
   return raw || 'Une erreur s’est produite. Réessayez.';
 }
@@ -67,7 +75,7 @@ export async function api(path, options = {}) {
     data = { error: text };
   }
   if (!res.ok) {
-    const err = new Error(humanizeClientError(data.error || res.statusText, res.status));
+    const err = new Error(humanizeClientError(data.error || res.statusText, res.status, data.code));
     err.status = res.status;
     err.data = data;
     throw err;
