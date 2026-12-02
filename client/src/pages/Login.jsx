@@ -25,7 +25,8 @@ export default function Login() {
     try {
       await login(username.trim(), password);
     } catch (err) {
-      setError(err.message || 'Connexion impossible');
+      const fromApi = err.status === 401 ? err.data?.error || 'Identifiants incorrects' : err.message;
+      setError(fromApi || 'Connexion impossible');
     } finally {
       setBusy(false);
     }

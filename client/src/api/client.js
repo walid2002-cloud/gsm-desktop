@@ -10,7 +10,10 @@ function humanizeClientError(message, status, code) {
   if (blob.includes('SQLITE') || blob.includes('POSTGRES')) {
     return 'Erreur de base de données. Réessayez ou contactez l’administrateur.';
   }
-  if (status === 401) return 'Session expirée. Reconnectez-vous.';
+  if (status === 401) {
+    if (/identifiant/i.test(raw)) return raw || 'Identifiants incorrects';
+    return 'Session expirée. Reconnectez-vous.';
+  }
   if (status === 403) return 'Vous n’avez pas l’autorisation pour cette action.';
   if (
     status === 503 ||
@@ -54,7 +57,7 @@ export const API_BASE = resolveApiBase();
 export async function api(path, options = {}) {
   const headers = { ...(options.headers || {}) };
   const token = getToken();
-  if (token) headers.Authorization = `Bearer ${token}`;
+  if (token && path !== '/auth/login') headers.Authorization = `Bearer ${token}`;
   if (options.body && typeof options.body === 'object' && !(options.body instanceof FormData)) {
     headers['Content-Type'] = 'application/json';
     options.body = JSON.stringify(options.body);

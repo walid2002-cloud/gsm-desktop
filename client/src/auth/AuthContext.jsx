@@ -8,15 +8,25 @@ export function AuthProvider({ children }) {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    let cancelled = false;
     const t = getToken();
     if (!t) {
       setLoading(false);
-      return;
+      return undefined;
     }
     api('/auth/me')
-      .then((d) => setUser(d.user))
-      .catch(() => setToken(null))
-      .finally(() => setLoading(false));
+      .then((d) => {
+        if (!cancelled) setUser(d.user);
+      })
+      .catch(() => {
+        if (!cancelled) setToken(null);
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const value = useMemo(
@@ -24,6 +34,7 @@ export function AuthProvider({ children }) {
       user,
       loading,
       async login(username, password) {
+        setToken(null);
         const data = await api('/auth/login', { method: 'POST', body: { username, password } });
         setToken(data.token);
         setUser(data.user);
