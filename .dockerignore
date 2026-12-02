@@ -1,0 +1,13 @@
+node_modules
+release
+client/dist
+gsm-data-dev
+backups
+.git
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+.env
+.env.*
+!.env.example
+.DS_Store

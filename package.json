@@ -6,7 +6,7 @@
   "description": "GSM — Gestion du centre de soutien (web et desktop)",
   "main": "main-process/main.cjs",
   "scripts": {
-    "postinstall": "electron-rebuild -f -w better-sqlite3",
+    "postinstall": "node scripts/postinstall.cjs",
     "predev": "node scripts/kill-dev-ports.cjs",
     "dev": "concurrently --kill-others-on-fail -n server,client,electron -c blue,green,magenta \"npm run dev:server\" \"npm run dev:client\" \"npm run dev:electron\"",
     "web": "node scripts/kill-dev-ports.cjs && concurrently --kill-others-on-fail -n server,client -c blue,green \"npm run dev:server:web\" \"npm run dev:client:web\"",
@@ -28,15 +28,22 @@
     "seed:teachers": "node scripts/run-seed-teachers.cjs",
     "seed:history": "node scripts/run-seed-history.cjs",
     "complete:demo": "npm run seed:teachers && npm run seed:history",
-    "migrate:filiere": "node scripts/run-migrate-filiere.cjs"
+    "migrate:filiere": "node scripts/run-migrate-filiere.cjs",
+    "migrate:postgres": "node scripts/run-migrate-to-postgres.cjs",
+    "compare:sqlite-backup": "node scripts/run-compare-sqlite-backup.cjs",
+    "verify:local": "node scripts/run-verify-business-read.cjs",
+    "start:api": "node server/src/index.js"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",
-    "better-sqlite3": "^11.7.0",
     "cors": "^2.8.5",
     "express": "^4.21.2",
     "jsonwebtoken": "^9.0.2",
+    "pg": "^8.16.3",
     "xlsx": "^0.18.5"
+  },
+  "optionalDependencies": {
+    "better-sqlite3": "^11.7.0"
   },
   "devDependencies": {
     "@vitejs/plugin-react": "^5.2.0",

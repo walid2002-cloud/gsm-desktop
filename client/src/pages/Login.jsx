@@ -63,15 +63,9 @@ export default function Login() {
           </button>
         </form>
         <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 16, lineHeight: 1.55 }}>
-          <div>
-            <strong>Admin</strong> : utilisateur <code style={{ fontSize: 11 }}>admin</code> — mot de passe{' '}
-            <code style={{ fontSize: 11 }}>AdminGSM2026!</code>
-          </div>
-          <div style={{ marginTop: 8 }}>
-            <strong>Secrétariat</strong> : utilisateur <code style={{ fontSize: 11 }}>secretaire</code> (sans accent) — mot
-            de passe <code style={{ fontSize: 11 }}>SecretaireGSM2026!</code> (avec un <strong>i</strong>, pas un é)
-          </div>
-          <div style={{ marginTop: 8 }}>Après connexion, changez ces mots de passe (écran Comptes pour l’admin).</div>
+          Comptes locaux : utilisateurs <code style={{ fontSize: 11 }}>admin</code> et{' '}
+          <code style={{ fontSize: 11 }}>secretaire</code>. Les mots de passe initiaux sont ceux définis à
+          l’installation (variables d’environnement). Changez-les après la première connexion.
         </div>
       </div>
     </div>

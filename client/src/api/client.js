@@ -1,13 +1,13 @@
 function humanizeClientError(message, status) {
   const raw = String(message || '');
   const blob = raw.toUpperCase();
-  if (blob.includes('SQLITE_CONSTRAINT_FOREIGNKEY') || blob.includes('FOREIGN KEY')) {
+  if (blob.includes('SQLITE_CONSTRAINT_FOREIGNKEY') || blob.includes('FOREIGN KEY') || blob.includes('23503')) {
     return 'Impossible de supprimer cet élément car il possède déjà un historique.';
   }
-  if (blob.includes('SQLITE_CONSTRAINT_UNIQUE')) {
+  if (blob.includes('SQLITE_CONSTRAINT_UNIQUE') || blob.includes('23505')) {
     return 'Cette information existe déjà.';
   }
-  if (blob.includes('SQLITE')) {
+  if (blob.includes('SQLITE') || blob.includes('POSTGRES')) {
     return 'Erreur de base de données. Réessayez ou contactez l’administrateur.';
   }
   if (status === 401) return 'Session expirée. Reconnectez-vous.';

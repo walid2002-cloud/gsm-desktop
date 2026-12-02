@@ -2,7 +2,7 @@ const express = require('express');
 const fs = require('fs');
 const path = require('path');
 const { authMiddleware, requireRole } = require('../middleware/auth');
-const { db, dbPath } = require('../db/database');
+const { db, dbPath, engine } = require('../db/database');
 
 const router = express.Router();
 router.use(authMiddleware, requireRole('ADMIN'));
@@ -12,6 +12,13 @@ router.get('/db-path', (_req, res) => {
 });
 
 router.get('/backup', (_req, res) => {
+  if (engine === 'postgres') {
+    return res.status(400).json({
+      error:
+        'La sauvegarde fichier SQLite n’est disponible qu’en mode local. En production, utilisez pg_dump sur PostgreSQL.',
+      engine,
+    });
+  }
   try {
     db.pragma('wal_checkpoint(TRUNCATE)');
   } catch {
@@ -24,6 +31,12 @@ router.get('/backup', (_req, res) => {
 });
 
 router.post('/restore', express.raw({ type: () => true, limit: '80mb' }), (req, res) => {
+  if (engine === 'postgres') {
+    return res.status(400).json({
+      error: 'La restauration d’un fichier SQLite n’est pas disponible en PostgreSQL.',
+      engine,
+    });
+  }
   const buf = req.body;
   if (!buf || !buf.length) {
     return res.status(400).json({ error: 'Fichier vide.' });

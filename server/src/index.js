@@ -2,7 +2,7 @@ const path = require('path');
 const fs = require('fs');
 const express = require('express');
 const cors = require('cors');
-require('./db/database');
+const { engine } = require('./db/database');
 const config = require('./config');
 const { printListenBanner } = require('./utils/listenInfo');
 
@@ -40,10 +40,17 @@ const servingClient =
   fs.existsSync(clientIndex) && (config.serveClient || process.env.NODE_ENV === 'production');
 
 const app = express();
-app.use(cors({ origin: true, credentials: true }));
+app.use(
+  cors({
+    origin: config.corsOrigin === true || config.corsOrigin === 'true' ? true : String(config.corsOrigin).split(',').map((s) => s.trim()).filter(Boolean),
+    credentials: true,
+  })
+);
 app.use(express.json({ limit: '10mb' }));
 
-app.get('/api/health', (_req, res) => res.json({ ok: true, name: 'gsm-api', web: config.web }));
+app.get('/api/health', (_req, res) =>
+  res.json({ ok: true, name: 'gsm-api', web: config.web, engine, mode: config.appMode })
+);
 
 if (config.web && !servingClient) {
   app.get('/', (_req, res) => {

@@ -8,10 +8,18 @@ function humanizeError(err, fallback = 'Une erreur s’est produite. Réessayez.
   const code = err.code || '';
   const blob = `${code} ${raw}`.toUpperCase();
 
-  if (blob.includes('SQLITE_CONSTRAINT_FOREIGNKEY') || blob.includes('FOREIGN KEY')) {
+  if (
+    blob.includes('SQLITE_CONSTRAINT_FOREIGNKEY') ||
+    blob.includes('FOREIGN KEY') ||
+    code === '23503'
+  ) {
     return 'Impossible de supprimer cet élément car il possède déjà un historique.';
   }
-  if (blob.includes('SQLITE_CONSTRAINT_UNIQUE') || blob.includes('UNIQUE CONSTRAINT')) {
+  if (
+    blob.includes('SQLITE_CONSTRAINT_UNIQUE') ||
+    blob.includes('UNIQUE CONSTRAINT') ||
+    code === '23505'
+  ) {
     return 'Cette information existe déjà.';
   }
   if (blob.includes('SQLITE_CONSTRAINT')) {

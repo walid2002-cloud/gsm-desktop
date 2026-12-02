@@ -1,0 +1,28 @@
+services:
+  - type: web
+    name: gsm-api
+    runtime: node
+    plan: starter
+    buildCommand: npm ci && npm run build:client
+    startCommand: node server/src/index.js
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: APP_MODE
+        value: remote
+      - key: GSM_WEB
+        value: "1"
+      - key: GSM_SKIP_ELECTRON_REBUILD
+        value: "1"
+      - key: GSM_SERVE_CLIENT
+        value: "1"
+      - key: DATABASE_URL
+        sync: false
+      - key: GSM_JWT_SECRET
+        sync: false
+      - key: GSM_DEFAULT_ADMIN_PASSWORD
+        sync: false
+      - key: GSM_DEFAULT_SECRETARY_PASSWORD
+        sync: false
+      - key: CORS_ORIGIN
+        sync: false

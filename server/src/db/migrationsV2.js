@@ -173,6 +173,7 @@ function tableAllowsIndependentCycle(db, table) {
 }
 
 function expandCycleCheckOnTable(db, table) {
+  if (db.engine === 'postgres') return false;
   if (tableAllowsIndependentCycle(db, table)) return false;
   const master = db.prepare(`SELECT sql FROM sqlite_master WHERE type='table' AND name = ?`).get(table);
   if (!master?.sql || !/CHECK\s*\(\s*cycle\s+IN/i.test(master.sql)) return false;
@@ -238,6 +239,11 @@ function migrateIndependentCourses(db) {
 }
 
 function applyV2Migrations(db) {
+  if (db.engine === 'postgres') {
+    normalizeDueDatesToFirstOfMonth(db);
+    migrateIndependentCourses(db);
+    return;
+  }
   migratePhase1(db);
   migratePhase2(db);
   migrateCharges(db);

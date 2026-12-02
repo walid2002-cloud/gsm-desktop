@@ -1,29 +1,57 @@
 const path = require('path');
 const fs = require('fs');
-const Database = require('better-sqlite3');
 const bcrypt = require('bcryptjs');
+const { isPostgres, getDatabaseUrl, createPgDatabase } = require('./pgBridge');
 
 /**
  * GSM_DB_PATH : défini par Electron (production / dev) → `…/userData/gsm.sqlite` (persistant).
  * Sans variable (tests / outils) : dossier local `gsm-data-dev` du projet uniquement.
+ * DATABASE_URL / GSM_DATABASE_URL : PostgreSQL (web / Vercel / hébergement distant).
  */
 const defaultDbPath = path.join(
   process.env.GSM_USER_DATA || path.join(__dirname, '..', '..', '..', 'gsm-data-dev'),
   'gsm.sqlite'
 );
 
-const dbPath = process.env.GSM_DB_PATH || defaultDbPath;
-
 function ensureDir(filePath) {
   const dir = path.dirname(filePath);
   if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
 }
 
-ensureDir(dbPath);
+function isRemoteMode() {
+  return (
+    isPostgres() ||
+    process.env.APP_MODE === 'remote' ||
+    process.env.GSM_APP_MODE === 'remote'
+  );
+}
 
-const db = new Database(dbPath);
-db.pragma('journal_mode = WAL');
-db.pragma('foreign_keys = ON');
+function localOrRequiredSecret(envName, localFallback) {
+  if (process.env[envName]) return process.env[envName];
+  if (isRemoteMode()) {
+    throw new Error(`${envName} est requis en production / PostgreSQL.`);
+  }
+  return localFallback;
+}
+
+let db;
+let dbPath;
+const engine = isPostgres() ? 'postgres' : 'sqlite';
+
+if (engine === 'postgres') {
+  dbPath = 'postgres';
+  db = createPgDatabase(getDatabaseUrl());
+  const pgSchema = fs.readFileSync(path.join(__dirname, 'schema.pg.sql'), 'utf8');
+  db.exec(pgSchema);
+} else {
+  const Database = require('better-sqlite3');
+  dbPath = process.env.GSM_DB_PATH || defaultDbPath;
+  ensureDir(dbPath);
+  db = new Database(dbPath);
+  db.engine = 'sqlite';
+  db.pragma('journal_mode = WAL');
+  db.pragma('foreign_keys = ON');
+}
 
 function runMigrations() {
   const schema = fs.readFileSync(path.join(__dirname, 'schema.sql'), 'utf8');
@@ -243,7 +271,7 @@ function seedIfEmpty() {
   const count = db.prepare('SELECT COUNT(*) AS c FROM users').get().c;
   if (count > 0) return;
 
-  const defaultPass = process.env.GSM_DEFAULT_ADMIN_PASSWORD || 'AdminGSM2026!';
+  const defaultPass = localOrRequiredSecret('GSM_DEFAULT_ADMIN_PASSWORD', 'AdminGSM2026!');
   const hash = bcrypt.hashSync(defaultPass, 10);
   db.prepare(
     `INSERT INTO users (name, username, password_hash, role, status) VALUES (?, ?, ?, 'ADMIN', 'active')`
@@ -311,7 +339,9 @@ function ensureDefaultLevelSubjectLinks() {
  * qui ne correspond pas au mot de passe documenté (bases de test / anciennes versions), on le réaligne une fois.
  */
 function ensureDefaultSecretaryUser() {
-  const pass = process.env.GSM_DEFAULT_SECRETARY_PASSWORD || 'SecretaireGSM2026!';
+  const pass = process.env.GSM_DEFAULT_SECRETARY_PASSWORD
+    || (isRemoteMode() ? null : 'SecretaireGSM2026!');
+  if (!pass) return;
   const hash = bcrypt.hashSync(pass, 10);
 
   let row = db.prepare(`SELECT id, password_hash FROM users WHERE lower(trim(username)) = 'secretaire'`).get();
@@ -347,8 +377,10 @@ function ensureDefaultSecretaryUser() {
 const { applyV2Migrations } = require('./migrationsV2');
 const { applyLevelMerges, applyBac1Merge } = require('./levelMerge');
 
-runMigrations();
-migrateColumns();
+if (engine !== 'postgres') {
+  runMigrations();
+  migrateColumns();
+}
 applyV2Migrations(db);
 seedIfEmpty();
 migrateLevelsAndSubjects();
@@ -366,7 +398,7 @@ if (bac1MergeReport) {
   console.log('[gsm] Fusion 1ère Bac appliquée :', JSON.stringify(bac1MergeReport));
 }
 
-module.exports = { db, dbPath };
+module.exports = { db, dbPath, engine, isRemoteMode };
 
 const { seedDefaultPacks, syncTeacherSubjectsFromPacks } = require('../services/packPricing');
 seedDefaultPacks();

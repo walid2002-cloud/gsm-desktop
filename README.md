@@ -31,25 +31,11 @@ npm run dev
 - Interface dev : Vite sur **127.0.0.1**, port de départ `GSM_VITE_PORT` (défaut **5174**) ; si occupé, Vite incrémente. Le port réel est dans `.gsm-vite-port` pour Electron.
 - API : `http://127.0.0.1:6828`.
 
-## Compte administrateur par défaut
+## Comptes locaux (premier lancement)
 
-Au **premier lancement**, la base est créée et un admin est inséré :
+Au **premier lancement local** (sans `DATABASE_URL`), la base SQLite crée les comptes `admin` (ADMIN) et `secretaire` (SECRETAIRE) s’ils n’existent pas. Les mots de passe initiaux se règlent avec `GSM_DEFAULT_ADMIN_PASSWORD` et `GSM_DEFAULT_SECRETARY_PASSWORD` (voir `.env.example`). En production / PostgreSQL, ces variables sont **obligatoires** : aucun mot de passe n’est inscrit dans le dépôt.
 
-- **Utilisateur** : `admin`
-- **Mot de passe** : `AdminGSM2026!` (surcharge possible avec la variable d’environnement `GSM_DEFAULT_ADMIN_PASSWORD` avant le tout premier démarrage).
-
-Changez ce mot de passe après la première connexion (écran Comptes / patch utilisateur à compléter en production).
-
-## Compte secrétaire par défaut
-
-Un accès **Secrétariat** est créé automatiquement s’il n’existe pas encore d’utilisateur avec le nom `secretaire` :
-
-- **Utilisateur** : `secretaire`
-- **Mot de passe** : `SecretaireGSM2026!` (surcharge possible avec `GSM_DEFAULT_SECRETARY_PASSWORD` avant le premier démarrage où ce compte est ajouté).
-
-Après connexion, vous êtes redirigé vers `/sec` (Élèves, Inscriptions, Paiements, etc.). L’administrateur peut aussi créer d’autres comptes **SECRETAIRE** depuis **Comptes**.
-
-**Si la connexion `secretaire` échoue** : redémarrez l’API (`npm run dev` ou l’app Electron) une fois après la mise à jour — une migration réaligne le mot de passe sur `SecretaireGSM2026!` si besoin. Vérifiez aussi la casse du mot de passe (**Secretaire** avec **i**, pas « Secrétaire » avec accent).
+Changez les mots de passe après la première connexion. L’administrateur peut créer d’autres comptes **SECRETAIRE** depuis **Comptes**.
 
 ## Démarrage rapide (une commande)
 
@@ -172,15 +158,63 @@ Route `GET /api/alerts` : abonnements actifs avec reste à payer, échéance sou
 
 `GET /api/receipts/for-payment/:id` : données pour impression navigateur.
 
-## 10. Variables d’environnement (serveur)
+## 10. Variables d’environnement
 
-| Variable | Description |
-|----------|-------------|
-| `GSM_API_PORT` | Port API (défaut `6828`) |
-| `GSM_VITE_PORT` | Port de départ pour Vite en dev (défaut `5174`) ; si occupé, Vite incrémente jusqu’à un port libre |
-| `GSM_DB_PATH` | Chemin fichier SQLite |
-| `GSM_JWT_SECRET` | Secret JWT production |
-| `GSM_DEFAULT_ADMIN_PASSWORD` | Mot de passe admin initial |
+Copier `.env.example` vers `.env` (fichier ignoré par Git). Ne jamais committer de secrets.
+
+| Variable | Usage |
+|----------|--------|
+| `APP_MODE` | `local` (Electron + SQLite) ou `remote` (API web + PostgreSQL) |
+| `GSM_API_PORT` / `PORT` | Port API (défaut `6828`) |
+| `GSM_VITE_PORT` | Port Vite en dev (défaut `5174`) |
+| `GSM_DB_PATH` | Fichier SQLite local |
+| `DATABASE_URL` | PostgreSQL hébergé (active le moteur Postgres) |
+| `GSM_JWT_SECRET` | Secret JWT — **requis** dès que `DATABASE_URL` ou `APP_MODE=remote` |
+| `GSM_DEFAULT_ADMIN_PASSWORD` | Mot de passe admin initial — **requis** en remote |
+| `GSM_DEFAULT_SECRETARY_PASSWORD` | Mot de passe secrétaire initial (optionnel en remote ; ignoré s’il est vide) |
+| `CORS_ORIGIN` | Origine(s) du frontend Vercel, séparées par des virgules |
+| `VITE_API_URL` | URL publique de l’API, injectée au **build** du client Vercel |
+
+---
+
+## Utilisation distante (Vercel + PostgreSQL)
+
+L’interface React peut être déployée sur **Vercel** (statique). L’API Express **n’est pas adaptée au plan Hobby Vercel** : `better-sqlite3` / `worker_threads`, transactions et délai 10 s. Héberger l’API sur un Node persistant (**Render**, Railway, Fly.io) avec le `Dockerfile` ou `render.yaml`, et une base **PostgreSQL** (Neon, Supabase, Render Postgres, etc.).
+
+### 1. PostgreSQL
+
+Créer une base vide, récupérer `DATABASE_URL`, renseigner les secrets API.
+
+### 2. Migrer les données locales (sans toucher à la SQLite)
+
+Une sauvegarde doit exister dans `backups/` (ignoré par Git). Puis :
+
+```bash
+DATABASE_URL='postgres://…' npm run migrate:postgres
+```
+
+Le script est **idempotent** (ON CONFLICT sur les identifiants), conserve les relations, et écrit un rapport de comptes dans `backups/`. Relancer ne crée pas de doublons d’id.
+
+Comparer live et sauvegarde sans PostgreSQL :
+
+```bash
+npm run compare:sqlite-backup
+```
+
+La base SQLite Electron **n’est ni supprimée ni remplacée**.
+
+### 3. Frontend Vercel
+
+- Root : ce dépôt
+- Build : `npm run build:client`
+- Output : `client/dist`
+- Variable de **build** : `VITE_API_URL` = URL HTTPS de l’API Render (ou équivalent)
+
+### 4. API (Render / Docker)
+
+Variables runtime : `DATABASE_URL`, `GSM_JWT_SECRET`, `GSM_DEFAULT_ADMIN_PASSWORD`, `CORS_ORIGIN` (URL Vercel), `APP_MODE=remote`, `GSM_WEB=1`, `GSM_SKIP_ELECTRON_REBUILD=1`. Optionnel : `GSM_SERVE_CLIENT=1` si l’API sert aussi `client/dist`.
+
+Tant que la base hébergée, la migration et le site public n’ont pas été vérifiés, le déploiement distant n’est **pas** terminé.
 
 ---
 

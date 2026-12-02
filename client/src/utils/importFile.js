@@ -28,10 +28,9 @@ export function readFileAsBase64(file) {
 }
 
 export async function downloadImportTemplate(path, filename) {
-  const { getToken } = await import('../api/client');
+  const { getToken, API_BASE } = await import('../api/client');
   const token = getToken();
-  const base = import.meta.env.DEV ? '' : 'http://127.0.0.1:6828';
-  const res = await fetch(`${base}/api/import/${path}`, {
+  const res = await fetch(`${API_BASE}/api/import/${path}`, {
     headers: token ? { Authorization: `Bearer ${token}` } : {},
   });
   if (!res.ok) throw new Error('Téléchargement impossible');
@@ -45,10 +44,9 @@ export async function downloadImportTemplate(path, filename) {
 }
 
 export async function downloadErrorReport(type, rows) {
-  const { getToken } = await import('../api/client');
+  const { getToken, API_BASE } = await import('../api/client');
   const token = getToken();
-  const base = import.meta.env.DEV ? '' : 'http://127.0.0.1:6828';
-  const res = await fetch(`${base}/api/import/${type}/error-report`, {
+  const res = await fetch(`${API_BASE}/api/import/${type}/error-report`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
