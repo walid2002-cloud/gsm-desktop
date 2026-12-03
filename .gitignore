@@ -14,3 +14,5 @@ backups
 *.key
 credentials*.json
 .DS_Store
+.env.gsm-local-secrets
+.netlify

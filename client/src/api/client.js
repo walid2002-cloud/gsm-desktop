@@ -45,6 +45,10 @@ export function setToken(t) {
 function resolveApiBase() {
   const explicit = import.meta.env.VITE_API_URL || import.meta.env.VITE_GSM_API_URL;
   if (explicit) return String(explicit).replace(/\/$/, '');
+  // Prod web Netlify = Supabase only (pas d’Express). Desktop file:// garde le port local.
+  if (import.meta.env.PROD && typeof window !== 'undefined' && window.location?.protocol !== 'file:') {
+    return '';
+  }
   if (import.meta.env.DEV) return '';
   if (typeof window !== 'undefined' && window.location?.protocol === 'file:') {
     return 'http://127.0.0.1:6828';
