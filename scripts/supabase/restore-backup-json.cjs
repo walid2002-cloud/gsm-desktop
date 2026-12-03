@@ -10,8 +10,9 @@ async function main() {
   const file = process.argv[2];
   const confirm = process.argv.includes('--confirm-overwrite');
   const url = process.env.SUPABASE_DB_URL || process.env.DATABASE_URL;
-  if (!file || !url) {
-    console.error('Usage : SUPABASE_DB_URL=… node scripts/supabase/restore-backup-json.cjs <fichier.json> [--confirm-overwrite]');
+  if (!file) {
+    console.error('Usage : node scripts/supabase/restore-backup-json.cjs <fichier.json> [--confirm-overwrite]');
+    console.error('Pour écrire : SUPABASE_DB_URL=… (projet TEST) + --confirm-overwrite');
     process.exit(2);
   }
   const dump = JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -32,8 +33,12 @@ async function main() {
     if (n) console.log(`  ${t}: ${n}`);
   }
   if (!confirm) {
-    console.log('Aperçu seulement. Ajouter --confirm-overwrite pour écraser la cible.');
+    console.log('Aperçu seulement. Ajouter --confirm-overwrite + SUPABASE_DB_URL (TEST) pour écrire.');
     return;
+  }
+  if (!url) {
+    console.error('SUPABASE_DB_URL requis pour --confirm-overwrite');
+    process.exit(2);
   }
   const client = new Client({ connectionString: url, ssl: { rejectUnauthorized: false } });
   await client.connect();
