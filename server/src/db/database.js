@@ -34,6 +34,27 @@ function localOrRequiredSecret(envName, localFallback) {
   return localFallback;
 }
 
+/** Après un import ou une restauration avec des id explicites, les séquences PG restent à 1. */
+function syncPgIdentitySequences(conn) {
+  const cols = conn
+    .prepare(
+      `SELECT table_name, column_name FROM information_schema.columns
+        WHERE table_schema = 'public' AND (is_identity = 'YES' OR column_default LIKE 'nextval%')`
+    )
+    .all();
+  for (const { table_name: t, column_name: c } of cols) {
+    const tq = `"${String(t).replace(/"/g, '""')}"`;
+    const cq = `"${String(c).replace(/"/g, '""')}"`;
+    conn
+      .prepare(
+        `SELECT setval(pg_get_serial_sequence('${tq}', '${c}'),
+                COALESCE((SELECT MAX(${cq}) FROM ${tq}), 1),
+                (SELECT MAX(${cq}) FROM ${tq}) IS NOT NULL)`
+      )
+      .get();
+  }
+}
+
 let db;
 let dbPath;
 const engine = isPostgres() ? 'postgres' : 'sqlite';
@@ -43,6 +64,7 @@ if (engine === 'postgres') {
   db = createPgDatabase(getDatabaseUrl());
   const pgSchema = fs.readFileSync(path.join(__dirname, 'schema.pg.sql'), 'utf8');
   db.exec(pgSchema);
+  syncPgIdentitySequences(db);
 } else {
   const Database = require('better-sqlite3');
   dbPath = process.env.GSM_DB_PATH || defaultDbPath;

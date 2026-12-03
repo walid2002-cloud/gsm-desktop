@@ -40,6 +40,8 @@ const servingClient =
   fs.existsSync(clientIndex) && (config.serveClient || process.env.NODE_ENV === 'production');
 
 const app = express();
+app.disable('x-powered-by');
+if (config.remote) app.set('trust proxy', 1);
 app.use(
   cors({
     origin: config.corsOrigin === true || config.corsOrigin === 'true' ? true : String(config.corsOrigin).split(',').map((s) => s.trim()).filter(Boolean),

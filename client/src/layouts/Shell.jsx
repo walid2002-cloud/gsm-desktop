@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { NavLink, Outlet, useNavigate } from 'react-router-dom';
+import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext';
 import { api } from '../api/client';
 import GlobalSearch from '../components/shared/GlobalSearch';
@@ -33,8 +33,30 @@ export default function AdminShell({ links, title, subtitle, variant }) {
 
   usePaymentRefresh(loadAlertCount);
 
+  const location = useLocation();
+  const [menuOpen, setMenuOpen] = useState(false);
+
+  useEffect(() => {
+    setMenuOpen(false);
+  }, [location.pathname]);
+
   return (
-    <div className="layout">
+    <div className={'layout' + (menuOpen ? ' menu-open' : '')}>
+      <header className="mobile-topbar">
+        <button
+          type="button"
+          className="mobile-menu-btn"
+          aria-label="Menu"
+          aria-expanded={menuOpen}
+          onClick={() => setMenuOpen((v) => !v)}
+        >
+          ☰
+          {alertCount > 0 && <span className="nav-badge">{alertCount}</span>}
+        </button>
+        <Logo size={28} />
+        <span className="mobile-topbar-title">GSM · {title}</span>
+      </header>
+      {menuOpen && <div className="mobile-backdrop" onClick={() => setMenuOpen(false)} />}
       <aside className="sidebar">
         <div className="brand">
           <Logo size={36} />
@@ -58,6 +80,9 @@ export default function AdminShell({ links, title, subtitle, variant }) {
         <div className="sidebar-footer">
           <LanguageSwitcher compact />
           <div className="sidebar-user">{user?.name}</div>
+          <NavLink to="/change-password?volontaire=1" className="navlink">
+            {t('changeMyPassword')}
+          </NavLink>
           <button
             className="btn ghost"
             style={{ width: '100%', color: '#ede7f6' }}

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Navigate } from 'react-router-dom';
+import { Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext';
 import Logo from '../components/shared/Logo';
 import { useI18n } from '../i18n/LanguageContext';
@@ -13,10 +13,16 @@ export default function ForceChangePassword() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
+  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const voluntary = searchParams.get('volontaire') === '1';
+  const [done, setDone] = useState(false);
+
   if (loading) return <div className="login-wrap">Chargement…</div>;
   if (!user) return <Navigate to="/login" replace />;
-  if (!user.must_change_password) {
-    return <Navigate to={user.role === 'ADMIN' ? '/adm' : '/sec'} replace />;
+  const home = user.role === 'ADMIN' ? '/adm' : '/sec';
+  if (!user.must_change_password && (!voluntary || done)) {
+    return <Navigate to={home} replace />;
   }
 
   async function onSubmit(e) {
@@ -29,6 +35,7 @@ export default function ForceChangePassword() {
     setBusy(true);
     try {
       await changePassword(currentPassword, newPassword);
+      setDone(true);
     } catch (err) {
       setError(err.message || t('changePasswordError'));
     } finally {
@@ -46,9 +53,11 @@ export default function ForceChangePassword() {
             <div className="muted">{t('changePasswordTitle')}</div>
           </div>
         </div>
-        <p className="muted" style={{ marginTop: 12, lineHeight: 1.5 }}>
-          {t('mustChangePassword')}
-        </p>
+        {!voluntary && (
+          <p className="muted" style={{ marginTop: 12, lineHeight: 1.5 }}>
+            {t('mustChangePassword')}
+          </p>
+        )}
         <form onSubmit={onSubmit} style={{ marginTop: 12 }}>
           <div className="field">
             <label>{t('currentPassword')}</label>
@@ -86,6 +95,16 @@ export default function ForceChangePassword() {
           <button className="btn" disabled={busy} style={{ width: '100%' }}>
             {busy ? t('signingIn') : t('changePasswordSubmit')}
           </button>
+          {voluntary && !user.must_change_password && (
+            <button
+              type="button"
+              className="btn secondary"
+              style={{ width: '100%', marginTop: 8 }}
+              onClick={() => navigate(home)}
+            >
+              {t('back')}
+            </button>
+          )}
         </form>
       </div>
     </div>

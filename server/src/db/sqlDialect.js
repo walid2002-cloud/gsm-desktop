@@ -126,6 +126,12 @@ function rewriteStrftime(inner) {
   return `to_char((${src})::timestamp, '${pgFmt}')`;
 }
 
+function rewriteRound(inner) {
+  const parts = splitTopLevelArgs(inner).map((p) => p.trim());
+  if (parts.length < 2) return `ROUND(${inner})`;
+  return `ROUND((${parts[0]})::numeric, ${parts[1]})::float8`;
+}
+
 function replaceFunctionCalls(sql, name, rewriter) {
   const re = new RegExp(`\\b${name}\\s*\\(`, 'gi');
   let out = '';
@@ -146,8 +152,8 @@ function replaceFunctionCalls(sql, name, rewriter) {
 
 function quoteReservedColumns(sql) {
   let s = sql.replace(/\bsettings\.key\b/gi, 'settings."key"');
-  if (/\bsettings\b/i.test(s)) {
-    s = s.replace(/(?<![\w."])key(?![\w"])/gi, '"key"');
+  if (/\bsettings\b/i.test(s) && !/^\s*(CREATE|ALTER|DROP)\b/i.test(s)) {
+    s = s.replace(/(?<!(?:PRIMARY|FOREIGN)\s+)(?<![\w."])key(?![\w"])/gi, '"key"');
   }
   return s;
 }
@@ -195,8 +201,10 @@ function translateSql(sql) {
   s = s.replace(/\bINSERT\s+OR\s+IGNORE\s+INTO\b/gi, 'INSERT INTO');
   s = s.replace(/\bINSERT\s+OR\s+REPLACE\s+INTO\b/gi, 'INSERT INTO');
   s = s.replace(/\bIFNULL\s*\(/gi, 'COALESCE(');
+  s = s.replace(/\s+COLLATE\s+NOCASE\b/gi, '');
   s = s.replace(/\bON CONFLICT\s*\(/gi, 'ON CONFLICT (');
 
+  s = replaceFunctionCalls(s, 'ROUND', rewriteRound);
   s = replaceFunctionCalls(s, 'GROUP_CONCAT', rewriteGroupConcat);
   s = replaceFunctionCalls(s, 'strftime', rewriteStrftime);
   s = replaceFunctionCalls(s, 'datetime', rewriteDatetimeInner);

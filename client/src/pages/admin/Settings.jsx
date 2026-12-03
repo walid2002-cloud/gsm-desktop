@@ -52,9 +52,12 @@ export default function AdmSettings() {
       else setErr(r?.error || 'Échec sauvegarde');
       return;
     }
-    const stamp = new Date().toISOString().slice(0, 10);
-    await apiDownload('/meta/backup', `gsm-backup-${stamp}.sqlite`);
-    setMsg('Sauvegarde téléchargée.');
+    try {
+      await apiDownload('/meta/backup');
+      setMsg('Sauvegarde téléchargée.');
+    } catch (e) {
+      setErr(e.message || 'Échec sauvegarde');
+    }
   }
 
   async function restore() {

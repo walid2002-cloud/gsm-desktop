@@ -178,59 +178,66 @@ Copier `.env.example` vers `.env` (fichier ignoré par Git). Ne jamais committer
 
 ---
 
-## Utilisation distante (Vercel + API persistante + PostgreSQL)
+## Utilisation en ligne (Render + Neon PostgreSQL)
 
-L’interface React est sur **Vercel** (statique + proxy `/api`). L’API Express **n’est pas déployée comme Function Vercel** : SQLite est synchrone (`better-sqlite3`) et PostgreSQL passe par `worker_threads` + `Atomics.wait`. Il faut un **processus Node persistant**.
+Architecture retenue : **un seul service web Render** sert l’interface React et l’API Express (`GSM_SERVE_CLIENT=1`), connecté à une base **PostgreSQL Neon**. Aucun PC du centre ne sert de serveur. L’API ne tourne pas en Function Vercel : PostgreSQL passe par `worker_threads` + `Atomics.wait` et demande un processus Node persistant. Ne jamais stocker les données dans un fichier SQLite sur l’hébergeur.
 
-Héberger l’API avec le `Dockerfile` ou `render.yaml` (**Render**, Railway, Fly.io) et une base **PostgreSQL** (Neon, Supabase, Render Postgres). Ne jamais stocker les données dans un fichier SQLite sur Vercel.
+Coût : Neon Free (0 $) + Render **Starter** (payant, voir le tarif affiché par Render). Le plan Render Free met le service en veille après 15 min d’inactivité (~1 min de réveil) : acceptable pour un essai, pas pour le travail quotidien.
 
-Le site public **n’est pas prêt pour les vraies données** tant que login, rôles, création d’élève, paiement et persistance après redéploiement n’ont pas été vérifiés en ligne.
+### 1. Base Neon
 
-### 1. PostgreSQL
+1. Créer un projet Neon (région **Frankfurt / eu-central-1**), base `gsm`.
+2. Copier la chaîne de connexion **pooled** (`…-pooler…/gsm?sslmode=require`). C’est un secret : jamais dans Git.
 
-Créer une base **vide**, copier `DATABASE_URL` (secret, hors Git).
-
-Contrôler la source locale (0 élève / 0 encaissement, profs et comptes conservés) :
-
-```bash
-npm run check:center-db
-```
-
-### 2. Migrer (SQLite lue en lecture seule)
+### 2. Importer professeurs, affectations et comptes (depuis le Mac du centre)
 
 ```bash
-DATABASE_URL='postgres://…' npm run migrate:postgres
+npm run check:center-db                                  # SQLite locale : 0 élève, 0 paiement attendus
+DATABASE_URL='postgres://…neon…' GSM_FORCE_PASSWORD_CHANGE=1 npm run migrate:postgres
+DATABASE_URL='postgres://…neon…' npm run check:center-db # même contrôle côté Neon
 ```
 
-Par défaut le script **refuse** si la SQLite ou PostgreSQL contient déjà des élèves/paiements (`GSM_EXPECT_EMPTY_STUDENTS=0` pour forcer). Idempotent (ON CONFLICT). Rapport dans `backups/` (gitignoré). Les empreintes bcrypt des comptes sont copiées, jamais le mot de passe en clair.
+Le script refuse si la source ou la cible contient déjà des élèves/paiements. Seules les empreintes bcrypt des comptes sont copiées.
 
-### 3. API (Render / Docker)
+### 3. Service Render
 
-Variables **runtime** (secrets dans le tableau de bord, pas GitHub) :
+New → Blueprint → dépôt GitHub `gsm-desktop` (lit `render.yaml`). Saisir dans le tableau de bord :
 
-- `DATABASE_URL`
-- `GSM_JWT_SECRET` (long, aléatoire)
-- `CORS_ORIGIN=https://gsm-desktop.vercel.app`
-- `APP_MODE=remote`
-- `GSM_WEB=1`
-- `GSM_SKIP_ELECTRON_REBUILD=1`
+- `DATABASE_URL` : chaîne Neon
+- `GSM_JWT_SECRET` : généré par Render (ne pas le copier ailleurs)
 
-`GSM_DEFAULT_ADMIN_PASSWORD` n’est requis que si PostgreSQL n’a **aucun** utilisateur (après migration, les 3 comptes existent déjà).
+Contrôle : `https://<service>.onrender.com/api/health` → `"engine":"postgres"`. Chaque `git push` sur `main` redéploie ; les données restent dans Neon.
 
-Contrôle : `https://<api>/api/health` doit renvoyer `"engine":"postgres"`.
+### 4. Mots de passe
 
-### 4. Brancher Vercel (sans secret dans le navigateur)
+Avec `GSM_FORCE_PASSWORD_CHANGE=1`, chaque personne doit choisir un nouveau mot de passe à sa première connexion en ligne. Ensuite : menu → « Changer mon mot de passe ». Pour réinitialiser un compte sans mot de passe en clair dans Git : `GSM_CENTER_USERS` (variable d’environnement locale) + `scripts/run-upsert-center-users.cjs`, avec `must_change_password` activé. Après 10 échecs de connexion en 15 min pour un même compte et une même adresse, l’API répond 429.
 
-Dans Vercel → Settings → Environment Variables, Production :
+### 5. Test de bout en bout sur le site publié
 
-- `API_URL` = `https://<votre-api>` (ex. `https://gsm-api.onrender.com`)
-- **Ne pas** créer `VITE_API_URL`, `DATABASE_URL` ni `GSM_JWT_SECRET` côté build frontend
+```bash
+GSM_BASE_URL=https://<service>.onrender.com \
+GSM_SMOKE_USERS='{"admin":["…","…"],"admin2":["…","…"],"secretary":["…","…"]}' \
+node scripts/smoke-online.cjs all
+```
 
-Redéployer. Le navigateur continue d’appeler `https://gsm-desktop.vercel.app/api/…` ; la Function proxy joint l’API.
+La secrétaire crée l’élève « ZZ Test En Ligne GSM » et un paiement ; l’autre administrateur les retrouve ; droits vérifiés par appels directs à l’API ; écrans et PDF contrôlés. Relancer `verify` après un redéploiement. Ensuite retirer l’élève de test (l’application interdit la suppression définitive) :
 
-### 5. Vérifications avant d’utiliser de vraies données
+```bash
+DATABASE_URL='postgres://…neon…' node scripts/purge-smoke-student.cjs --confirm
+```
 
-Connexion des deux ADMIN et de la SECRÉTAIRE, droits (la secrétaire ne voit pas les % / rémunérations profs), création d’un élève, un paiement, puis **nouveau déploiement** et re-contrôle que les données sont toujours là.
+### 6. Sauvegardes et restauration
+
+- **Export** : Paramètres → Sauvegarde (ADMIN uniquement) télécharge `gsm-backup-AAAA-MM-JJ-HH-MM.json` (toutes les tables, empreintes bcrypt comprises : à conserver hors ligne, jamais dans Git). À faire au moins une fois par semaine et avant toute opération importante.
+- **Neon** : restauration instantanée sur les 6 dernières heures (plan Free) depuis la console Neon.
+- **Restaurer un export** (remplace tout le contenu de la base cible, crée le schéma si la base est vide) :
+
+```bash
+DATABASE_URL='postgres://…' node scripts/restore-pg-from-json.cjs gsm-backup-….json                      # aperçu
+DATABASE_URL='postgres://…' node scripts/restore-pg-from-json.cjs gsm-backup-….json --confirm-overwrite  # restauration
+```
+
+Suspendre le service Render pendant la restauration, puis le relancer (Manual Deploy → Restart).
 
 ---
 

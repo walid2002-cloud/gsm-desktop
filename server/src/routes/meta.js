@@ -3,6 +3,7 @@ const fs = require('fs');
 const path = require('path');
 const { authMiddleware, requireRole } = require('../middleware/auth');
 const { db, dbPath, engine } = require('../db/database');
+const { exportDatabase } = require('../db/jsonBackup');
 
 const router = express.Router();
 router.use(authMiddleware, requireRole('ADMIN'));
@@ -13,11 +14,15 @@ router.get('/db-path', (_req, res) => {
 
 router.get('/backup', (_req, res) => {
   if (engine === 'postgres') {
-    return res.status(400).json({
-      error:
-        'La sauvegarde fichier SQLite n’est disponible qu’en mode local. En production, utilisez pg_dump sur PostgreSQL.',
-      engine,
-    });
+    try {
+      const dump = exportDatabase(db);
+      const stamp = dump.exported_at.slice(0, 16).replace(/[:T]/g, '-');
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.setHeader('Content-Disposition', `attachment; filename="gsm-backup-${stamp}.json"`);
+      return res.send(JSON.stringify(dump));
+    } catch (e) {
+      return res.status(500).json({ error: e.message || 'Échec de l’export' });
+    }
   }
   try {
     db.pragma('wal_checkpoint(TRUNCATE)');
@@ -33,7 +38,8 @@ router.get('/backup', (_req, res) => {
 router.post('/restore', express.raw({ type: () => true, limit: '80mb' }), (req, res) => {
   if (engine === 'postgres') {
     return res.status(400).json({
-      error: 'La restauration d’un fichier SQLite n’est pas disponible en PostgreSQL.',
+      error:
+        'En ligne, la restauration se fait depuis un ordinateur avec scripts/restore-pg-from-json.cjs (voir README, section Sauvegardes).',
       engine,
     });
   }

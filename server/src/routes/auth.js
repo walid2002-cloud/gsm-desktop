@@ -24,17 +24,50 @@ function validateNewPassword(password) {
   return null;
 }
 
+const LOGIN_WINDOW_MS = 15 * 60 * 1000;
+const LOGIN_MAX_FAILURES = 10;
+const loginFailures = new Map();
+
+function loginThrottleKey(req, username) {
+  return `${req.ip}|${String(username).trim().toLowerCase()}`;
+}
+
+function recentFailures(key) {
+  const entry = loginFailures.get(key);
+  if (!entry || Date.now() - entry.first > LOGIN_WINDOW_MS) {
+    loginFailures.delete(key);
+    return 0;
+  }
+  return entry.count;
+}
+
+function recordFailure(key) {
+  const now = Date.now();
+  const entry = loginFailures.get(key);
+  if (!entry || now - entry.first > LOGIN_WINDOW_MS) loginFailures.set(key, { first: now, count: 1 });
+  else entry.count += 1;
+  if (loginFailures.size > 5000) {
+    for (const [k, v] of loginFailures) if (now - v.first > LOGIN_WINDOW_MS) loginFailures.delete(k);
+  }
+}
+
 router.post('/login', (req, res) => {
   const { username, password } = req.body || {};
   if (!username || !password) {
     return res.status(400).json({ error: 'Identifiants requis' });
   }
+  const throttleKey = loginThrottleKey(req, username);
+  if (recentFailures(throttleKey) >= LOGIN_MAX_FAILURES) {
+    return res.status(429).json({ error: 'Trop de tentatives. Réessayez dans 15 minutes.' });
+  }
   const user = db
     .prepare(`SELECT * FROM users WHERE lower(trim(username)) = lower(trim(?)) AND status = 'active'`)
     .get(username);
   if (!user || !bcrypt.compareSync(password, user.password_hash)) {
+    recordFailure(throttleKey);
     return res.status(401).json({ error: 'Identifiants incorrects' });
   }
+  loginFailures.delete(throttleKey);
   const safe = publicUser(user);
   const token = signUser(safe);
   logActivity(user.id, 'login', { username: user.username });

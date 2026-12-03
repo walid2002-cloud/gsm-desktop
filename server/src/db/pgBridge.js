@@ -29,9 +29,12 @@ function coerceRow(row) {
 }
 
 function createWorker(connectionString) {
-  return new Worker(path.join(__dirname, 'pgWorker.js'), {
+  const worker = new Worker(path.join(__dirname, 'pgWorker.js'), {
     workerData: { connectionString },
   });
+  // Les appels sont synchrones (Atomics.wait) : le worker ne doit pas empêcher la fin du processus.
+  worker.unref();
+  return worker;
 }
 
 function callWorker(worker, cmd, extra = {}) {

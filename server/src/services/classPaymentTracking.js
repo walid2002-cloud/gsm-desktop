@@ -152,7 +152,7 @@ function loadActiveClassSubscriptions(dbConn, levelId, subjectId) {
        ${subjectJoin}
        WHERE sub.level_id = ? AND sub.status = 'active' AND s.status = 'active'
          AND COALESCE(s.continuation_status, 'continuing') != 'stopped'
-       GROUP BY sub.id
+       GROUP BY sub.id, s.id, l.id
        ORDER BY s.full_name COLLATE NOCASE`
     )
     .all(...params);

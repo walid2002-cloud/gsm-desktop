@@ -51,7 +51,7 @@ function getSecretaryLevelDetail(levelId, monthStr) {
        LEFT JOIN subscription_subjects ss ON ss.subscription_id = sub.id
        LEFT JOIN subjects subj ON subj.id = ss.subject_id
        WHERE s.status = 'active' AND s.level_id = ?
-       GROUP BY s.id
+       GROUP BY s.id, sub.id
        ORDER BY s.full_name COLLATE NOCASE`
     )
     .all(levelId);

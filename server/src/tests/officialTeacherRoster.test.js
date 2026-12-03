@@ -307,7 +307,7 @@ assert.ok(!catalogNames.includes('2ème Bac Sciences Mathématiques'));
 const dupSlots = db
   .prepare(
     `SELECT level_id, subject_id, COUNT(*) AS c FROM teacher_subjects
-     GROUP BY level_id, subject_id HAVING c > 1`
+     GROUP BY level_id, subject_id HAVING COUNT(*) > 1`
   )
   .all();
 assert.strictEqual(dupSlots.length, 0, 'un seul professeur par matière / classe');

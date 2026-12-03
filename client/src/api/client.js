@@ -99,7 +99,8 @@ export async function apiDownload(path, fileName) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = fileName || 'export.xlsx';
+  const served = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') || '');
+  a.download = fileName || served?.[1] || 'export.xlsx';
   document.body.appendChild(a);
   a.click();
   a.remove();

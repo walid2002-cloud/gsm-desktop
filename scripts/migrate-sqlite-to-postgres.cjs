@@ -183,7 +183,7 @@ async function main() {
     const seqs = await client.query(`
       SELECT table_name, column_name
       FROM information_schema.columns
-      WHERE table_schema = 'public' AND column_default LIKE 'nextval%'
+      WHERE table_schema = 'public' AND (is_identity = 'YES' OR column_default LIKE 'nextval%')
     `);
     for (const r of seqs.rows) {
       await client.query(
@@ -194,6 +194,13 @@ async function main() {
          )`,
         [r.table_name, r.column_name]
       );
+    }
+
+    if (process.env.GSM_FORCE_PASSWORD_CHANGE === '1') {
+      const forced = await client.query(
+        `UPDATE users SET must_change_password = 1 WHERE status = 'active' RETURNING username`
+      );
+      console.log(`Changement de mot de passe exigé à la prochaine connexion : ${forced.rows.map((r) => r.username).join(', ')}`);
     }
 
     await client.query('COMMIT');

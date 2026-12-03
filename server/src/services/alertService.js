@@ -210,7 +210,7 @@ function listActiveSubscriptionRows(dbConn) {
        LEFT JOIN subjects subj ON subj.id = ss.subject_id
        WHERE sub.status = 'active' AND s.status = 'active'
          AND COALESCE(s.continuation_status, 'continuing') != 'stopped'
-       GROUP BY sub.id
+       GROUP BY sub.id, s.id, l.id
        ORDER BY sub.due_date ASC, s.full_name COLLATE NOCASE`
     )
     .all();
