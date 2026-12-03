@@ -22,6 +22,22 @@ Interdit en prod : Express, Render, Neon, tunnel, PC serveur, `service_role` dan
 
 **Un seul système de vérité : Supabase.** Dès que Netlify est en production, ne plus créer d’élèves/paiements dans SQLite local. Le Mac ne sert qu’au seed initial et aux sauvegardes JSON.
 
+## Site prod actuel
+
+- URL : `https://incredible-malasada-34e7e1.netlify.app`
+- Env Netlify : uniquement `VITE_SUPABASE_URL` + `VITE_SUPABASE_ANON_KEY`
+- Backups : `~/Documents/gsm-backups/` via `./scripts/supabase/export-backup.sh` (hors Git)
+
+## Restauration test
+
+Créer un **2ᵉ projet Supabase** de test, appliquer les migrations, puis :
+
+```bash
+SUPABASE_DB_URL='…test…' node scripts/supabase/restore-backup-json.cjs ~/Documents/gsm-backups/….json --confirm-overwrite
+```
+
+Ne jamais restaurer sur le projet prod sans `FORCE_PROD_RESTORE=1`.
+
 ## Étapes dans ton compte Supabase (sans m’envoyer de secrets)
 
 1. Créer un projet (région proche, ex. Frankfurt / `eu-central-1`).
