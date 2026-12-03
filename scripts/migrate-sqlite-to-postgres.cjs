@@ -54,6 +54,36 @@ const COUNT_ENTITIES = [
   'charges',
 ];
 
+/** Saisies d'essai (charges) et journal des connexions de mise en place : non importés sauf GSM_MIGRATE_SKIP. */
+const DEFAULT_SKIP = ['charges', 'activity_logs'];
+
+/** Tables d'opérations qui doivent être vides pour un démarrage à zéro. */
+const OPERATION_TABLES = [
+  'students',
+  'subscriptions',
+  'subscription_subjects',
+  'payments',
+  'receipts',
+  'teacher_payments',
+  'payment_call_logs',
+  'monthly_closures',
+  'monthly_closure_events',
+  'student_status_history',
+  'student_subject_history',
+  'retargeting_contacts',
+];
+
+function skippedTables() {
+  const raw = process.env.GSM_MIGRATE_SKIP;
+  if (raw == null) return new Set(DEFAULT_SKIP);
+  return new Set(
+    raw
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean)
+  );
+}
+
 function sqlitePath() {
   return (
     process.env.GSM_DB_PATH ||
@@ -83,7 +113,63 @@ function counts(db, sqlCount) {
   return out;
 }
 
+function tableCount(sqlite, table) {
+  const exists = sqlite.prepare(`SELECT name FROM sqlite_master WHERE type='table' AND name = ?`).get(table);
+  return exists ? sqlite.prepare(`SELECT COUNT(*) AS c FROM ${quoteIdent(table)}`).get().c : null;
+}
+
+function preview(sqlite, src, skip) {
+  console.log(`Aperçu de l’import (aucune écriture) — source : ${src}\n`);
+  console.log('Table                          Lignes  Import');
+  for (const t of TABLES) {
+    const n = tableCount(sqlite, t);
+    if (n == null) continue;
+    const status = skip.has(t) ? 'EXCLUE' : n ? 'importée' : '(vide)';
+    console.log(`${t.padEnd(30)} ${String(n).padStart(6)}  ${status}`);
+  }
+  console.log('\nComptes :');
+  for (const u of sqlite
+    .prepare('SELECT username, role, status, password_hash, must_change_password FROM users ORDER BY id')
+    .all()) {
+    const bcrypt = /^\$2[aby]\$\d{2}\$/.test(u.password_hash || '');
+    console.log(
+      `  ${u.username} — ${u.role} — ${u.status} — mot de passe : ${bcrypt ? 'empreinte bcrypt' : 'NON BCRYPT'}`
+    );
+  }
+  const t = sqlite
+    .prepare(
+      `SELECT COUNT(*) AS total, SUM(CASE WHEN status = 'active' THEN 1 ELSE 0 END) AS active FROM teachers`
+    )
+    .get();
+  console.log(`\nProfesseurs : ${t.active} actifs / ${t.total} au total`);
+  for (const ex of [...skip]) {
+    const n = tableCount(sqlite, ex);
+    if (!n) continue;
+    console.log(`\nExclu — ${ex} (${n} ligne(s)) :`);
+    const rows = sqlite.prepare(`SELECT * FROM ${quoteIdent(ex)} ORDER BY 1 LIMIT 30`).all();
+    for (const r of rows) {
+      if (ex === 'charges') console.log(`  ${r.charge_date}  ${r.name}  ${r.amount} DH`);
+      else if (ex === 'activity_logs') console.log(`  ${r.created_at}  ${r.action}`);
+      else console.log('  ', JSON.stringify(r).slice(0, 120));
+    }
+  }
+  const ops = OPERATION_TABLES.filter((t2) => Number(tableCount(sqlite, t2)) > 0);
+  console.log(
+    ops.length
+      ? `\nATTENTION : opérations présentes dans ${ops.join(', ')} — la migration sera refusée.`
+      : '\nOpérations : 0 élève, 0 inscription, 0 encaissement, 0 reçu, 0 paie professeur.'
+  );
+}
+
 async function main() {
+  const skip = skippedTables();
+  if (process.argv.includes('--preview')) {
+    const src = sqlitePath();
+    const sqlite = new Database(src, { readonly: true, fileMustExist: true });
+    preview(sqlite, src, skip);
+    sqlite.close();
+    return;
+  }
   const databaseUrl = process.env.DATABASE_URL || process.env.GSM_DATABASE_URL;
   if (!databaseUrl) {
     console.error('DATABASE_URL (ou GSM_DATABASE_URL) est requis. La base SQLite n’a pas été modifiée.');
@@ -106,9 +192,10 @@ async function main() {
   console.log('Utilisateurs actifs :', users.map((u) => `${u.username}/${u.role}`).join(', '));
 
   const expectEmptyStudents = process.env.GSM_EXPECT_EMPTY_STUDENTS !== '0';
-  if (expectEmptyStudents && (Number(before.students) > 0 || Number(before.payments) > 0)) {
+  const nonEmptyOps = OPERATION_TABLES.filter((t) => Number(tableCount(sqlite, t)) > 0);
+  if (expectEmptyStudents && nonEmptyOps.length) {
     console.error(
-      'Refus : la SQLite source contient des élèves ou des encaissements. Le centre doit démarrer à 0. (GSM_EXPECT_EMPTY_STUDENTS=0 pour forcer.)'
+      `Refus : la SQLite source contient des opérations (${nonEmptyOps.join(', ')}). Le centre doit démarrer à 0. (GSM_EXPECT_EMPTY_STUDENTS=0 pour forcer.)`
     );
     sqlite.close();
     process.exit(2);
@@ -149,6 +236,11 @@ async function main() {
   try {
     await client.query('BEGIN');
     for (const table of TABLES) {
+      if (skip.has(table)) {
+        report.tables[table] = { skipped: true, reason: 'exclue (GSM_MIGRATE_SKIP)' };
+        console.log(`  ${table}: exclue`);
+        continue;
+      }
       const exists = sqlite.prepare(`SELECT name FROM sqlite_master WHERE type='table' AND name = ?`).get(table);
       if (!exists) {
         report.tables[table] = { skipped: true, reason: 'absent SQLite' };
@@ -222,11 +314,12 @@ async function main() {
     after[t] = r.rows[0].c;
   }
   report.after = after;
-  report.ok = COUNT_ENTITIES.every((t) => before[t] === after[t]);
+  const expected = (t) => (skip.has(t) ? 0 : before[t]);
+  report.ok = COUNT_ENTITIES.every((t) => expected(t) === after[t]);
   console.log('Comptes après import :', after);
   console.log(report.ok ? 'Contrôle : OK, les totaux correspondent.' : 'Contrôle : ÉCART — voir le détail.');
   for (const t of COUNT_ENTITIES) {
-    if (before[t] !== after[t]) console.log(`  ${t}: SQLite ${before[t]} → PG ${after[t]}`);
+    if (expected(t) !== after[t]) console.log(`  ${t}: attendu ${expected(t)} → PG ${after[t]}`);
   }
 
   const outDir = path.join(__dirname, '..', 'backups');

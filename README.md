@@ -182,7 +182,9 @@ Copier `.env.example` vers `.env` (fichier ignoré par Git). Ne jamais committer
 
 Architecture retenue : **un seul service web Render** sert l’interface React et l’API Express (`GSM_SERVE_CLIENT=1`), connecté à une base **PostgreSQL Neon**. Aucun PC du centre ne sert de serveur. L’API ne tourne pas en Function Vercel : PostgreSQL passe par `worker_threads` + `Atomics.wait` et demande un processus Node persistant. Ne jamais stocker les données dans un fichier SQLite sur l’hébergeur.
 
-Coût : Neon Free (0 $) + Render **Starter** (payant, voir le tarif affiché par Render). Le plan Render Free met le service en veille après 15 min d’inactivité (~1 min de réveil) : acceptable pour un essai, pas pour le travail quotidien.
+Coût : `render.yaml` sélectionne **Render Free** (0 $) ; Neon Free (0 $). Limites : veille après 15 min sans visite (~1 min de réveil), 750 h/mois de service Render, 100 CU-heures/mois et 1 Go chez Neon (régler la taille de calcul Neon sur 0,25 CU fixe). Render déconseille Free pour la production. Option payante minimale : Render Starter à 7 $/mois (plus de veille), à choisir explicitement dans le tableau de bord.
+
+Les rafraîchissements automatiques de l’interface s’arrêtent quand l’onglet est caché ou après 10 min sans utilisation, pour laisser le serveur et la base se mettre en veille.
 
 ### 1. Base Neon
 
@@ -192,12 +194,13 @@ Coût : Neon Free (0 $) + Render **Starter** (payant, voir le tarif affiché par
 ### 2. Importer professeurs, affectations et comptes (depuis le Mac du centre)
 
 ```bash
+npm run migrate:postgres -- --preview                    # aperçu sans écriture : tables importées / exclues, comptes
 npm run check:center-db                                  # SQLite locale : 0 élève, 0 paiement attendus
 DATABASE_URL='postgres://…neon…' GSM_FORCE_PASSWORD_CHANGE=1 npm run migrate:postgres
 DATABASE_URL='postgres://…neon…' npm run check:center-db # même contrôle côté Neon
 ```
 
-Le script refuse si la source ou la cible contient déjà des élèves/paiements. Seules les empreintes bcrypt des comptes sont copiées.
+Le script refuse si la source contient des opérations (élèves, inscriptions, paiements, reçus, paie professeurs…) ou si la cible a déjà des élèves/paiements. `charges` (saisies d’essai) et `activity_logs` ne sont pas importées (`GSM_MIGRATE_SKIP` pour changer la liste). Seules les empreintes bcrypt des comptes sont copiées.
 
 ### 3. Service Render
 

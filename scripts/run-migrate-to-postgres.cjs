@@ -3,7 +3,7 @@ const path = require('path');
 const electronExe = require('electron');
 const root = path.join(__dirname, '..');
 
-const child = spawn(electronExe, [path.join(root, 'scripts', 'migrate-sqlite-to-postgres.cjs')], {
+const child = spawn(electronExe, [path.join(root, 'scripts', 'migrate-sqlite-to-postgres.cjs'), ...process.argv.slice(2)], {
   cwd: root,
   stdio: 'inherit',
   env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },

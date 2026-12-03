@@ -4,6 +4,7 @@ import MonthPicker from '../../components/shared/MonthPicker';
 import LoadError from '../../components/shared/LoadError';
 import { formatMoney } from '../../utils/format';
 import { formatDateFr } from '../../utils/whatsapp';
+import { useLivePolling } from '../../hooks/useLivePolling';
 
 const emptyForm = () => ({
   name: '',
@@ -30,12 +31,7 @@ export default function ChargesPage({ embedded }) {
     load().catch((e) => setErr(e.message || 'Impossible de charger les charges.'));
   }, [load]);
 
-  useEffect(() => {
-    const t = setInterval(() => {
-      load().catch(() => {});
-    }, 5000);
-    return () => clearInterval(t);
-  }, [load]);
+  useLivePolling(load, 5000);
 
   function setField(key, value) {
     setForm((prev) => ({ ...prev, [key]: value }));

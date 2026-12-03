@@ -1,10 +1,12 @@
 # Service unique : interface web + API Express, base PostgreSQL externe (Neon).
 # Les valeurs « sync: false » se saisissent dans le tableau de bord Render, jamais dans ce dépôt.
+# plan: free = 0 $/mois (veille après 15 min sans visite, ~1 min de réveil).
+# Passer à « starter » (payant, 7 $/mois) uniquement par décision explicite.
 services:
   - type: web
     name: gsm
     runtime: node
-    plan: starter
+    plan: free
     region: frankfurt
     buildCommand: npm ci --include=dev && npm run build:client
     startCommand: node server/src/index.js

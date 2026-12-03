@@ -6,6 +6,7 @@ import GlobalSearch from '../components/shared/GlobalSearch';
 import LanguageSwitcher from '../components/shared/LanguageSwitcher';
 import Logo from '../components/shared/Logo';
 import { usePaymentRefresh } from '../context/DataRefreshContext';
+import { useLivePolling } from '../hooks/useLivePolling';
 import { useI18n } from '../i18n/LanguageContext';
 
 export default function AdminShell({ links, title, subtitle, variant }) {
@@ -27,9 +28,9 @@ export default function AdminShell({ links, title, subtitle, variant }) {
 
   useEffect(() => {
     loadAlertCount();
-    const timer = setInterval(loadAlertCount, 60000);
-    return () => clearInterval(timer);
   }, [loadAlertCount]);
+
+  useLivePolling(loadAlertCount, 60000);
 
   usePaymentRefresh(loadAlertCount);
 
