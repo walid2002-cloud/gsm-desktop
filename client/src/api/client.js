@@ -55,6 +55,28 @@ function resolveApiBase() {
 export const API_BASE = resolveApiBase();
 
 export async function api(path, options = {}) {
+  const { isSupabaseMode } = await import('../lib/supabase');
+  if (isSupabaseMode && path !== '/auth/login') {
+    try {
+      const { supabaseApi } = await import('./supabaseApi');
+      const opts = { ...options };
+      if (opts.body && typeof opts.body === 'string') {
+        try {
+          opts.body = JSON.parse(opts.body);
+        } catch {
+          /* keep */
+        }
+      }
+      return await supabaseApi(path, opts);
+    } catch (e) {
+      if (e.status === 501) throw e;
+      const err = new Error(humanizeClientError(e.message, e.status, e.data?.code));
+      err.status = e.status || 400;
+      err.data = e.data || { error: err.message };
+      throw err;
+    }
+  }
+
   const headers = { ...(options.headers || {}) };
   const token = getToken();
   if (token && path !== '/auth/login') headers.Authorization = `Bearer ${token}`;
@@ -87,6 +109,20 @@ export async function api(path, options = {}) {
 }
 
 export async function apiDownload(path, fileName) {
+  const { isSupabaseMode } = await import('../lib/supabase');
+  if (isSupabaseMode) {
+    const data = await api(path);
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = fileName || `gsm-backup-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    return;
+  }
   const headers = {};
   const token = getToken();
   if (token) headers.Authorization = `Bearer ${token}`;

@@ -1,0 +1,19 @@
+# GSM Web — interface React sur Netlify (données = Supabase uniquement).
+# Variables Netlify (Site settings → Environment variables) :
+#   VITE_SUPABASE_URL       = https://xxxx.supabase.co
+#   VITE_SUPABASE_ANON_KEY  = clé publique anon (RLS obligatoire)
+# Ne jamais définir SUPABASE_SERVICE_ROLE_KEY ni DATABASE_URL ici.
+
+[build]
+  command = "npm ci && npm run build:client"
+  publish = "client/dist"
+
+[build.environment]
+  NODE_VERSION = "20"
+  GSM_SKIP_ELECTRON_REBUILD = "1"
+  ELECTRON_SKIP_BINARY_DOWNLOAD = "1"
+
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200

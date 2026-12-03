@@ -34,9 +34,12 @@
     "check:center-db": "node scripts/run-check-center-db.cjs",
     "compare:sqlite-backup": "node scripts/run-compare-sqlite-backup.cjs",
     "verify:local": "node scripts/run-verify-business-read.cjs",
-    "start:api": "node server/src/index.js"
+    "start:api": "node server/src/index.js",
+    "supabase:seed-config": "node scripts/run-supabase-seed-config.cjs",
+    "supabase:create-users": "node scripts/supabase/create-center-auth-users.cjs"
   },
   "dependencies": {
+    "@supabase/supabase-js": "^2.120.0",
     "@vercel/functions": "^3.12.0",
     "bcryptjs": "^2.4.3",
     "cors": "^2.8.5",

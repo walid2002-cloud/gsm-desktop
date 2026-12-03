@@ -178,7 +178,13 @@ Copier `.env.example` vers `.env` (fichier ignoré par Git). Ne jamais committer
 
 ---
 
-## Utilisation en ligne (Render + Neon PostgreSQL)
+## Utilisation en ligne (cible actuelle : Supabase + Netlify)
+
+Architecture retenue pour le **travail multi-appareils sans PC serveur** : interface sur **Netlify**, auth + Postgres + RLS sur **Supabase**, client `supabase-js`. Voir `docs/INVENTAIRE-SUPABASE.md` et `docs/SUPABASE-NETLIFY.md`. Les migrations SQL sont dans `supabase/migrations/`.
+
+Le mode Express + SQLite reste disponible en local (`npm run web`) pour le bureau.
+
+## Utilisation en ligne (ancienne piste Render + Neon — non retenue pour le Free 0 DH)
 
 Architecture retenue : **un seul service web Render** sert l’interface React et l’API Express (`GSM_SERVE_CLIENT=1`), connecté à une base **PostgreSQL Neon**. Aucun PC du centre ne sert de serveur. L’API ne tourne pas en Function Vercel : PostgreSQL passe par `worker_threads` + `Atomics.wait` et demande un processus Node persistant. Ne jamais stocker les données dans un fichier SQLite sur l’hébergeur.
 
