@@ -28,6 +28,12 @@ export function readFileAsBase64(file) {
 }
 
 export async function downloadImportTemplate(path, filename) {
+  const { isSupabaseMode } = await import('../lib/supabase');
+  if (isSupabaseMode) {
+    const { api } = await import('../api/client');
+    await api(`/import/${path}`);
+    return;
+  }
   const { getToken, API_BASE } = await import('../api/client');
   const token = getToken();
   const res = await fetch(`${API_BASE}/api/import/${path}`, {
@@ -44,6 +50,12 @@ export async function downloadImportTemplate(path, filename) {
 }
 
 export async function downloadErrorReport(type, rows) {
+  const { isSupabaseMode } = await import('../lib/supabase');
+  if (isSupabaseMode) {
+    const { api } = await import('../api/client');
+    await api(`/import/${type}/error-report`, { method: 'POST', body: { rows } });
+    return;
+  }
   const { getToken, API_BASE } = await import('../api/client');
   const token = getToken();
   const res = await fetch(`${API_BASE}/api/import/${type}/error-report`, {

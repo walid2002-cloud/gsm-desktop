@@ -23,8 +23,10 @@ Légende : ✅ migré (adaptateur + RPC / logique) | ⚠️ partiel | ❌ absent
 | Settings / users / activity / search / receipts / retargeting | | ✅ |
 | Meta | backup, db-path | ✅ |
 | Enrollment pack suggest | | ⚠️ packs listés sans validation complète serveur |
-| Reports xlsx `/reports/*` | | ⚠️ peu utilisés si Finances passe par PDF/UI |
-| Templates import GET | | ⚠️ preview accepte fileBase64 |
+| Reports xlsx `/reports/*` | | ✅ client XLSX |
+| Templates / error-report import | | ✅ client XLSX |
+| Users POST | | ✅ Edge `create-staff-user` (sinon script service_role) |
+| Retargeting whatsapp / history | | ✅ |
 
 ## Source officielle (décision)
 

@@ -6,6 +6,16 @@ import { getTeacherPaymentSummary, teacherPayrollSynthesis, teacherPayrollDetail
 import { buildClassPaymentTracking } from '../logic/classTracking.js';
 import { buildClassReportHtml, buildTeacherReportHtml } from '../logic/reportHtml.js';
 import { previewStudentsFromRows, buildCommitPayload } from '../logic/importStudents.js';
+import { buildWhatsAppPayload } from '../logic/whatsapp.js';
+import {
+  buildStudentsTemplateAoA,
+  buildTeachersTemplateAoA,
+  buildErrorRows,
+  downloadAoA,
+  downloadJsonSheet,
+  downloadMultiSheet,
+} from '../logic/xlsxClient.js';
+
 function errFrom(error, fallback = 'Erreur Supabase') {
   const msg = error?.message || fallback;
   const e = new Error(msg);
@@ -132,6 +142,14 @@ export async function supabaseApi(path, options = {}) {
   if (pathname === '/meta/db-path') {
     return { dbPath: 'supabase', engine: 'supabase', note: 'Base cloud Supabase (pas de fichier local).' };
   }
+  if (pathname === '/meta/restore' && method === 'POST') {
+    const user = await meRole();
+    if (user.role !== 'ADMIN') errFrom({ message: 'Réservé aux administrateurs', code: '42501' });
+    errFrom({
+      message:
+        'Restauration : utilisez scripts/supabase/restore-backup-json.cjs avec SUPABASE_SERVICE_ROLE_KEY sur un Mac (jamais depuis le navigateur).',
+    });
+  }
 
   // —— Dashboard ——
   if (pathname === '/dashboard') return rpc('gsm_dashboard');
@@ -180,12 +198,12 @@ export async function supabaseApi(path, options = {}) {
     if (query.all !== '1') q = q.eq('is_active', 1);
     const { data, error } = await q;
     if (error) errFrom(error);
-    return data;
+    return { levels: data || [] };
   }
   if (pathname === '/subjects' && method === 'GET') {
     const { data, error } = await supabase.from('subjects').select('*').order('name');
     if (error) errFrom(error);
-    return data;
+    return { subjects: data || [] };
   }
   if (pathname.startsWith('/subjects/by-level/')) {
     const levelId = parts[2];
@@ -194,7 +212,7 @@ export async function supabaseApi(path, options = {}) {
       .select('subject_id, subjects(id, name)')
       .eq('level_id', levelId);
     if (error) errFrom(error);
-    return (data || []).map((r) => r.subjects).filter(Boolean);
+    return { subjects: (data || []).map((r) => r.subjects).filter(Boolean) };
   }
   if (pathname === '/subjects/link-level' && method === 'POST') {
     await meRole().then((u) => {
@@ -509,22 +527,26 @@ export async function supabaseApi(path, options = {}) {
       .eq('status', 'active')
       .order('full_name');
     if (error) errFrom(error);
-    return data;
+    return { teachers: data || [] };
   }
   if (pathname === '/teachers/catalog') {
     const user = await meRole();
     if (user.role !== 'ADMIN') errFrom({ message: 'Réservé aux administrateurs', code: '42501' });
-    return rpc('gsm_teachers_admin');
+    const rows = await rpc('gsm_teachers_admin');
+    return { teachers: Array.isArray(rows) ? rows : rows || [] };
   }
   if (pathname === '/teachers' && method === 'GET') {
     const user = await meRole();
-    if (user.role === 'ADMIN') return rpc('gsm_teachers_admin');
+    if (user.role === 'ADMIN') {
+      const rows = await rpc('gsm_teachers_admin');
+      return { teachers: Array.isArray(rows) ? rows : rows || [] };
+    }
     const { data, error } = await supabase
       .from('teachers')
       .select('id, full_name, phone, email, status, created_at')
       .order('full_name');
     if (error) errFrom(error);
-    return data;
+    return { teachers: data || [] };
   }
   if (pathname === '/teachers' && method === 'POST') {
     const user = await meRole();
@@ -561,14 +583,28 @@ export async function supabaseApi(path, options = {}) {
         synthesis: syn,
       };
     }
-    if (parts[2] === 'students') {
+    if (parts[2] === 'students' || parts[2] === 'students.xlsx') {
       const fin = await adminFinance(query.month);
       const ss = (fin.subscription_subjects || []).filter((x) => Number(x.teacher_id) === tid);
       const subIds = new Set(ss.map((x) => Number(x.subscription_id)));
       const stuIds = new Set(
         (fin.subscriptions || []).filter((s) => subIds.has(Number(s.id)) && s.status === 'active').map((s) => Number(s.student_id))
       );
-      return (fin.students || []).filter((s) => stuIds.has(Number(s.id)));
+      const students = (fin.students || []).filter((s) => stuIds.has(Number(s.id)));
+      if (parts[2] === 'students.xlsx') {
+        await downloadJsonSheet(
+          `gsm-profs-${tid}-eleves.xlsx`,
+          'Eleves',
+          students.map((s) => ({
+            nom: s.full_name,
+            telephone: s.student_phone,
+            parent: s.parent_phone,
+            statut: s.status,
+          }))
+        );
+        return { ok: true, downloaded: true };
+      }
+      return students;
     }
     if (parts[2] === 'assignments' && method === 'PUT') {
       await supabase.from('teacher_subjects').delete().eq('teacher_id', tid);
@@ -833,6 +869,41 @@ export async function supabaseApi(path, options = {}) {
 
   // —— Import ——
   if (parts[0] === 'import') {
+    if (parts[1] === 'students' && parts[2] === 'template') {
+      const { data: levels } = await supabase.from('levels').select('*').eq('is_active', 1);
+      const t = buildStudentsTemplateAoA(levels || []);
+      await downloadMultiSheet('gsm-modele-eleves.xlsx', { Élèves: t.eleves, 'Niveaux autorisés': t.niveaux });
+      return { ok: true, downloaded: true };
+    }
+    if (parts[1] === 'teachers' && parts[2] === 'template') {
+      const user = await meRole();
+      if (user.role !== 'ADMIN') errFrom({ message: 'Réservé aux administrateurs', code: '42501' });
+      const { data: levels } = await supabase.from('levels').select('*').eq('is_active', 1);
+      const subjectsByLevel = {};
+      for (const l of levels || []) {
+        const { data } = await supabase
+          .from('level_subjects')
+          .select('subjects(id, name)')
+          .eq('level_id', l.id);
+        subjectsByLevel[l.id] = (data || []).map((r) => r.subjects).filter(Boolean);
+      }
+      const t = buildTeachersTemplateAoA(levels || [], subjectsByLevel);
+      await downloadMultiSheet('gsm-modele-professeurs.xlsx', {
+        Professeurs: t.profs,
+        'Classes et matières': t.classes,
+      });
+      return { ok: true, downloaded: true };
+    }
+    if (parts[1] === 'students' && parts[2] === 'error-report' && method === 'POST') {
+      await downloadAoA('gsm-import-eleves-erreurs.xlsx', 'Erreurs', buildErrorRows(body.rows || [], 'students'));
+      return { ok: true, downloaded: true };
+    }
+    if (parts[1] === 'teachers' && parts[2] === 'error-report' && method === 'POST') {
+      const user = await meRole();
+      if (user.role !== 'ADMIN') errFrom({ message: 'Réservé aux administrateurs', code: '42501' });
+      await downloadAoA('gsm-import-profs-erreurs.xlsx', 'Erreurs', buildErrorRows(body.rows || [], 'teachers'));
+      return { ok: true, downloaded: true };
+    }
     if (parts[1] === 'students' && parts[2] === 'preview') {
       const { data: levels } = await supabase.from('levels').select('*');
       const { data: existing } = await supabase.from('students').select('id, full_name, student_phone, level_id, status');
@@ -872,6 +943,67 @@ export async function supabaseApi(path, options = {}) {
     }
   }
 
+  // —— Reports Excel (ADMIN) ——
+  if (parts[0] === 'reports') {
+    const user = await meRole();
+    if (user.role !== 'ADMIN') errFrom({ message: 'Réservé aux administrateurs', code: '42501' });
+    if (parts[1] === 'payments') {
+      const from = query.from || new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString().slice(0, 10);
+      const to = query.to || new Date().toISOString().slice(0, 10);
+      const { data: payments, error } = await supabase
+        .from('payments')
+        .select('*, students(full_name)')
+        .gte('payment_date', from)
+        .lte('payment_date', to)
+        .order('payment_date');
+      if (error) errFrom(error);
+      await downloadJsonSheet(
+        `gsm-paiements-${from}_${to}.xlsx`,
+        'Paiements',
+        (payments || []).map((p) => ({
+          ...p,
+          eleve: p.students?.full_name,
+          students: undefined,
+        }))
+      );
+      return { ok: true, downloaded: true };
+    }
+    if (parts[1] === 'students-by-level') {
+      const { data, error } = await supabase
+        .from('students')
+        .select('full_name, student_phone, parent_phone, status, levels(name)')
+        .order('full_name');
+      if (error) errFrom(error);
+      await downloadJsonSheet(
+        'gsm-eleves-niveaux.xlsx',
+        'Eleves',
+        (data || []).map((s) => ({
+          full_name: s.full_name,
+          student_phone: s.student_phone,
+          parent_phone: s.parent_phone,
+          status: s.status,
+          niveau: s.levels?.name,
+        }))
+      );
+      return { ok: true, downloaded: true };
+    }
+    if (parts[1] === 'late') {
+      const list = await rpc('gsm_call_list');
+      await downloadJsonSheet(
+        'gsm-retards.xlsx',
+        'Retards',
+        (Array.isArray(list) ? list : []).map((s) => ({
+          full_name: s.full_name,
+          student_phone: s.student_phone || s.phone_display,
+          remaining_amount: s.remaining_amount,
+          due_date: s.due_date,
+          payment_status: s.pay_category === 'partial' ? 'partiel' : 'en_retard',
+        }))
+      );
+      return { ok: true, downloaded: true };
+    }
+  }
+
   // —— Debts (simplified, no double count: uses payment sums per sub) ——
   if (pathname === '/debts') {
     const { data: subs } = await supabase.from('subscriptions').select('*').eq('status', 'active');
@@ -908,12 +1040,48 @@ export async function supabaseApi(path, options = {}) {
     }
     return { ok: true };
   }
-  if (pathname === '/users') {
+  if (pathname === '/users' && method === 'GET') {
     const user = await meRole();
     if (user.role !== 'ADMIN') errFrom({ message: 'Réservé aux administrateurs', code: '42501' });
     const { data, error } = await supabase.from('profiles').select('id, name, email, role, status, must_change_password, created_at');
     if (error) errFrom(error);
-    return (data || []).map((p) => ({ ...p, username: p.email }));
+    return { users: (data || []).map((p) => ({ ...p, username: p.email })) };
+  }
+  if (pathname === '/users' && method === 'POST') {
+    const user = await meRole();
+    if (user.role !== 'ADMIN') errFrom({ message: 'Réservé aux administrateurs', code: '42501' });
+    if (body.role !== 'SECRETAIRE') errFrom({ message: 'Seuls les comptes secrétaire peuvent être créés ici' });
+    const { data: sess } = await supabase.auth.getSession();
+    const base = import.meta.env.VITE_SUPABASE_URL;
+    if (!base || !sess?.session?.access_token) {
+      errFrom({
+        message:
+          'Création de compte : déployez l’Edge Function create-staff-user ou utilisez npm run supabase:create-users.',
+      });
+    }
+    const res = await fetch(`${base}/functions/v1/create-staff-user`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${sess.session.access_token}`,
+        apikey: import.meta.env.VITE_SUPABASE_ANON_KEY,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(body),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) errFrom({ message: data.error || 'Création utilisateur impossible' });
+    return data;
+  }
+  if (parts[0] === 'users' && parts[1] && method === 'PATCH') {
+    const user = await meRole();
+    if (user.role !== 'ADMIN') errFrom({ message: 'Réservé aux administrateurs', code: '42501' });
+    const id = parts[1];
+    const patch = {};
+    if (body.name) patch.name = String(body.name).trim();
+    if (body.status) patch.status = body.status;
+    const { error } = await supabase.from('profiles').update(patch).eq('id', id).eq('role', 'SECRETAIRE');
+    if (error) errFrom(error);
+    return { ok: true };
   }
   if (pathname === '/activity') {
     const user = await meRole();
@@ -945,19 +1113,90 @@ export async function supabaseApi(path, options = {}) {
     if (user.role !== 'ADMIN') errFrom({ message: 'Réservé aux administrateurs', code: '42501' });
     if (method === 'GET' && parts.length === 1) {
       const { data } = await supabase.from('retargeting_contacts').select('*').order('id', { ascending: false }).limit(200);
-      return { contacts: data || [] };
+      return { opportunities: data || [], contacts: data || [] };
     }
     if (parts[1] === 'contacts' && method === 'POST') {
       const { data: u } = await supabase.auth.getUser();
       const { data, error } = await supabase
         .from('retargeting_contacts')
-        .insert({ ...body, contacted_by: u.user?.id, contact_date: body.contact_date || new Date().toISOString().slice(0, 10) })
+        .insert({
+          student_id: body.student_id,
+          subject_id: body.subject_id || null,
+          contacted_by: u.user?.id,
+          contact_date: body.contact_date || new Date().toISOString().slice(0, 10),
+          result: body.result || 'contacted',
+          message_preview: body.message_preview || null,
+          notes: body.notes || null,
+        })
         .select()
         .single();
       if (error) errFrom(error);
-      return { ok: true, contact: data };
+      return { ok: true, contact: data, id: data?.id };
     }
-    return { ok: true, items: [] };
+    if (parts[1] === 'student' && parts[3] === 'whatsapp') {
+      const sid = Number(parts[2]);
+      const { data: st, error } = await supabase
+        .from('students')
+        .select('id, full_name, student_phone, parent_phone')
+        .eq('id', sid)
+        .maybeSingle();
+      if (error) errFrom(error);
+      if (!st) errFrom({ message: 'Élève introuvable' });
+      const { data: sub } = await supabase
+        .from('subscriptions')
+        .select('remaining_amount, due_date, status')
+        .eq('student_id', sid)
+        .eq('status', 'active')
+        .order('id', { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      return buildWhatsAppPayload({
+        studentPhone: st.student_phone,
+        parentPhone: st.parent_phone,
+        fullName: st.full_name,
+        remaining: sub?.remaining_amount,
+        dueDate: sub?.due_date,
+      });
+    }
+    if (parts[1] === 'student' && parts[3] === 'subjects' && parts[5] === 'history') {
+      const sid = Number(parts[2]);
+      const subjectId = Number(parts[4]);
+      const { data: st } = await supabase.from('students').select('level_id').eq('id', sid).maybeSingle();
+      if (!st) errFrom({ message: 'Élève introuvable' });
+      const { data: subject } = await supabase.from('subjects').select('id, name').eq('id', subjectId).maybeSingle();
+      if (!subject) errFrom({ message: 'Matière introuvable' });
+      const { data: timeline } = await supabase
+        .from('student_subject_history')
+        .select('*')
+        .eq('student_id', sid)
+        .eq('subject_id', subjectId)
+        .eq('level_id', st.level_id)
+        .order('id');
+      return { subject, timeline: timeline || [] };
+    }
+    if (parts[1] === 'history' && method === 'PATCH') {
+      const studentId = Number(parts[2]);
+      const subjectId = Number(parts[3]);
+      const { data: st } = await supabase.from('students').select('level_id').eq('id', studentId).maybeSingle();
+      if (!st) errFrom({ message: 'Élève introuvable' });
+      const nextStatus = body.status || 'never';
+      const nextExclude = body.exclude_retarget !== undefined ? (body.exclude_retarget ? 1 : 0) : 0;
+      const { error } = await supabase.from('student_subject_history').upsert(
+        {
+          student_id: studentId,
+          subject_id: subjectId,
+          level_id: st.level_id,
+          status: nextStatus,
+          exclude_retarget: nextExclude,
+          notes: body.notes || null,
+          started_at: new Date().toISOString().slice(0, 10),
+          ended_at: ['stopped', 'cancelled'].includes(nextStatus) ? new Date().toISOString().slice(0, 10) : null,
+        },
+        { onConflict: 'student_id,subject_id,level_id' }
+      );
+      if (error) errFrom(error);
+      return { ok: true };
+    }
   }
 
   const e = new Error(`Non migré vers Supabase : ${method} ${pathname}`);
