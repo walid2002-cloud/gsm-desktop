@@ -18,32 +18,37 @@ Interdit en prod : Express, Render, Neon, tunnel, PC serveur, `service_role` dan
 - Pas de SLA. Pour un centre ouvert tous les jours, surveiller la pause ou passer à un plan payant plus tard.
 - Netlify Free : build OK pour un site statique ; bande passante limitée mais adaptée à GSM.
 
-## Étapes dans ton compte Supabase
+## Source officielle
 
-1. Créer un projet (région proche, ex. `eu-central-1`).
-2. **SQL Editor** → coller dans l’ordre :
+**Un seul système de vérité : Supabase.** Dès que Netlify est en production, ne plus créer d’élèves/paiements dans SQLite local. Le Mac ne sert qu’au seed initial et aux sauvegardes JSON.
+
+## Étapes dans ton compte Supabase (sans m’envoyer de secrets)
+
+1. Créer un projet (région proche, ex. Frankfurt / `eu-central-1`).
+2. **SQL Editor** → exécuter **dans l’ordre** les fichiers :
    - `supabase/migrations/20261203000001_schema.sql`
    - `supabase/migrations/20261203000002_rls.sql`
    - `supabase/migrations/20261203000003_rpc_core.sql`
-3. Settings → API : copier **Project URL** et **anon public** (pas service_role).
-4. Sur ton Mac (mots de passe uniquement en variables d’env, jamais dans le chat) :
+   - `supabase/migrations/20261203000004_rpc_ops.sql`
+3. Settings → API : noter **Project URL** et clé **anon public** (jamais la `service_role` dans Netlify).
+4. Sur ton Mac uniquement (variables d’environnement locales, **ne pas les coller dans le chat**) :
    ```bash
-   node scripts/supabase/seed-config-from-sqlite.cjs
-   SUPABASE_DB_URL='postgresql://…' node scripts/supabase/seed-config-from-sqlite.cjs --apply
+   npm run supabase:seed-config
+   SUPABASE_DB_URL='postgresql://…pooler…' npm run supabase:seed-config -- --apply
    SUPABASE_URL='…' SUPABASE_SERVICE_ROLE_KEY='…' \
-   GSM_AUTH_USERS='[…3 comptes avec password…]' \
-   node scripts/supabase/create-center-auth-users.cjs
+   GSM_AUTH_USERS='[{"email":"admin@gmail.com","name":"Administrateur","role":"ADMIN","password":"…"},{"email":"khalil@gmail.com","name":"Khalil","role":"ADMIN","password":"…"},{"email":"wafae@gmail.com","name":"Wafae","role":"SECRETAIRE","password":"…"}]' \
+   npm run supabase:create-users
    ```
-5. Vérifier : 0 ligne dans `students`, `payments`, `charges`.
+5. Dans le Table Editor : `students`, `payments`, `charges` = **0** ligne.
 
 ## Étapes Netlify
 
-1. New site → GitHub `gsm-desktop`.
-2. Build : déjà dans `netlify.toml`.
-3. Env :
+1. New site from Git → dépôt `gsm-desktop` (branch `main`).
+2. Le fichier `netlify.toml` fixe déjà build et publish (`client/dist`).
+3. Site settings → Environment variables (Build) :
    - `VITE_SUPABASE_URL`
    - `VITE_SUPABASE_ANON_KEY`
-4. Deploy. Ouvrir l’URL Netlify → connexion des 3 comptes → changer les mots de passe.
+4. Deploy. Envoie-moi **seulement l’URL du site** (ex. `https://….netlify.app`) pour les tests publiés.
 
 ## Sauvegarde / restauration
 

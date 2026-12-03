@@ -1,5 +1,6 @@
-import { API_BASE, getToken } from '../api/client';
+import { API_BASE, api, getToken } from '../api/client';
 import { printHtml } from './printHtml';
+import { isSupabaseMode } from '../lib/supabase';
 
 function isDesktop() {
   return Boolean(window.gsmDesktop?.saveReportPdf);
@@ -10,6 +11,14 @@ export function isDesktopReportAvailable() {
 }
 
 async function fetchReportHtml(apiPath) {
+  if (isSupabaseMode) {
+    const data = await api(apiPath.startsWith('/') ? apiPath : `/${apiPath}`);
+    if (data?.__html) {
+      return { html: data.__html, filename: data.filename || 'GSM_rapport.pdf' };
+    }
+    throw new Error('Rapport HTML indisponible');
+  }
+
   const headers = {};
   const token = getToken();
   if (token) headers.Authorization = `Bearer ${token}`;
@@ -31,7 +40,7 @@ async function fetchReportHtml(apiPath) {
 
 /** @returns {Promise<{success: true, path?: string, web?: boolean, filename?: string}>} */
 export async function generateReportPdf(apiPath, fileName) {
-  if (window.gsmDesktop?.saveReportPdf) {
+  if (window.gsmDesktop?.saveReportPdf && !isSupabaseMode) {
     const result = await window.gsmDesktop.saveReportPdf({
       apiPath,
       token: getToken(),
@@ -48,7 +57,7 @@ export async function generateReportPdf(apiPath, fileName) {
 
 /** @returns {Promise<{success: true, cancelled?: boolean, web?: boolean}>} */
 export async function printReport(apiPath) {
-  if (window.gsmDesktop?.printReport) {
+  if (window.gsmDesktop?.printReport && !isSupabaseMode) {
     const result = await window.gsmDesktop.printReport({
       apiPath,
       token: getToken(),
@@ -83,7 +92,8 @@ export function buildTeacherReportPath(teacherId, month, extra = {}) {
   return `/pdf-reports/teacher?${params}`;
 }
 
-export function buildStudentReportPath(studentId) {
+export function buildStudentReportPath(studentId, month) {
   const params = new URLSearchParams({ student_id: studentId });
+  if (month) params.set('month', month);
   return `/pdf-reports/student?${params}`;
 }

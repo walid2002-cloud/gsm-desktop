@@ -36,7 +36,8 @@
     "verify:local": "node scripts/run-verify-business-read.cjs",
     "start:api": "node server/src/index.js",
     "supabase:seed-config": "node scripts/run-supabase-seed-config.cjs",
-    "supabase:create-users": "node scripts/supabase/create-center-auth-users.cjs"
+    "supabase:create-users": "node scripts/supabase/create-center-auth-users.cjs",
+    "test:payroll": "node scripts/test-payroll-no-double-count.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.120.0",
