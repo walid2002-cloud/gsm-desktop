@@ -2194,26 +2194,14 @@ export async function supabaseApi(path, options = {}) {
     if (!['SECRETAIRE', 'ASSOCIE'].includes(body.role)) {
       errFrom({ message: 'Seuls les comptes secrétaire ou associé peuvent être créés ici' });
     }
-    const { data: sess } = await supabase.auth.getSession();
-    const base = import.meta.env.VITE_SUPABASE_URL;
-    if (!base || !sess?.session?.access_token) {
-      errFrom({
-        message:
-          'Création de compte : déployez l’Edge Function create-staff-user ou utilisez npm run supabase:create-users.',
-      });
-    }
-    const res = await fetch(`${base}/functions/v1/create-staff-user`, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${sess.session.access_token}`,
-        apikey: import.meta.env.VITE_SUPABASE_ANON_KEY,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify(body),
+    const email = String(body.email || body.username || '').trim();
+    const id = await rpc('gsm_create_staff_user', {
+      p_email: email,
+      p_password: String(body.password || ''),
+      p_name: String(body.name || '').trim(),
+      p_role: body.role,
     });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) errFrom({ message: data.error || 'Création utilisateur impossible' });
-    return data;
+    return { id };
   }
   if (parts[0] === 'users' && parts[1] && method === 'PATCH') {
     const user = await meRole();
