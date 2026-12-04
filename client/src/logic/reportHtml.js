@@ -152,45 +152,102 @@ function emptyRow(cols, message) {
   return `<tr><td colspan="${cols}" style="color:#666;font-style:italic">${esc(message)}</td></tr>`;
 }
 
+function moneyDh(n, exact = false) {
+  const x = Number(n);
+  if (!Number.isFinite(x)) return '0 DH';
+  if (exact) {
+    const r = Math.round(x * 100) / 100;
+    const text = Number.isInteger(r) ? String(r) : r.toFixed(2).replace('.', ',');
+    return `${text} DH`;
+  }
+  return `${Math.round(x)} DH`;
+}
+
+function subjectNamesCell(st) {
+  const lines = st.subject_lines || [];
+  if (!lines.length) return '—';
+  return lines.map((l) => esc(l.subject_name)).join('<br>');
+}
+
 function renderPaymentTrackingTables(data) {
   const lists = data.payment_lists || { paid: [], unpaid: [], overdue_over_month: [] };
   const paid = lists.paid || [];
   const unpaid = lists.unpaid || [];
   const overdue = lists.overdue_over_month || [];
+  const exact = Boolean(data.show_teacher_share);
+  const showSubjects = Boolean(data.show_student_subjects);
+  const unpaidTitle = data.unpaid_title || 'Élèves qui n’ont pas encore payé';
+  const lateTitle = data.late_title || 'Retard de plus d’un mois';
+  const dh = (n) => moneyDh(n, exact);
+  const notEnrolled = data.not_enrolled || [];
+  const paidCols = (exact ? 4 : 3) + (showSubjects ? 1 : 0);
+  const unpaidCols = 4 + (showSubjects ? 1 : 0);
+  const subjectTh = showSubjects ? '<th>Matières</th>' : '';
+  const subjectTd = (st) => (showSubjects ? `<td>${subjectNamesCell(st)}</td>` : '');
+  const notEnrolledBlock =
+    notEnrolled.length === 0
+      ? ''
+      : `
+    <h2 class="section-title">Élèves pas encore inscrits (${notEnrolled.length})</h2>
+    <p style="color:#666;font-size:12px;margin:0 0 8px">Présents dans la classe sans inscription (matières / tarif) — hors tableaux de paiement.</p>
+    <table class="report-table">
+      <thead><tr><th>Nom</th><th>Statut</th></tr></thead>
+      <tbody>
+        ${notEnrolled
+          .map((st) => `<tr><td>${esc(st.full_name)}</td><td>Pas encore inscrit</td></tr>`)
+          .join('')}
+      </tbody>
+    </table>`;
   return `
+    ${notEnrolledBlock}
     <h2 class="section-title">Élèves qui ont payé (${paid.length})</h2>
     <table class="report-table">
-      <thead><tr><th>Nom</th><th>Montant payé</th><th>Date du paiement</th></tr></thead>
+      <thead><tr><th>Nom</th>${subjectTh}<th>Montant payé</th>${exact ? '<th>Part professeur</th>' : ''}<th>Date du paiement</th></tr></thead>
       <tbody>
         ${
           paid.length === 0
-            ? emptyRow(3, 'Aucun élève n’a encore payé pour ce mois.')
+            ? emptyRow(paidCols, 'Aucun élève n’a encore payé pour ce mois.')
             : paid
                 .map(
                   (st) => `<tr>
           <td>${esc(st.full_name)}</td>
-          <td>${Math.round(st.paid_amount || 0)} DH</td>
+          ${subjectTd(st)}
+          <td>${dh(st.paid_amount ?? st.paid_this_month)}</td>
+          ${exact ? `<td>${dh(st.teacher_share)}</td>` : ''}
           <td>${esc(st.payment_date_label || formatDateFr(st.payment_date))}</td>
         </tr>`
                 )
                 .join('')
         }
+        ${
+          exact && paid.length
+            ? `<tr>
+          <td><strong>Total</strong></td>
+          ${showSubjects ? '<td></td>' : ''}
+          <td><strong>${dh(paid.reduce((s, st) => s + Number(st.paid_amount ?? st.paid_this_month ?? 0), 0))}</strong></td>
+          <td><strong>${dh(paid.reduce((s, st) => s + Number(st.teacher_share || 0), 0))}</strong></td>
+          <td></td>
+        </tr>`
+            : ''
+        }
       </tbody>
     </table>
 
-    <h2 class="section-title">Élèves qui n’ont pas encore payé (${unpaid.length})</h2>
+    <h2 class="section-title">${esc(unpaidTitle)} (${unpaid.length})</h2>
     <table class="report-table">
-      <thead><tr><th>Nom</th><th>Montant dû</th><th>Date d’échéance</th></tr></thead>
+      <thead><tr><th>Nom</th>${subjectTh}<th>Montant dû</th><th>Date d’échéance</th><th>Jours</th></tr></thead>
       <tbody>
         ${
           unpaid.length === 0
-            ? emptyRow(3, 'Tous les élèves concernés ont payé ou sont en retard de plus d’un mois.')
+            ? emptyRow(unpaidCols, 'Personne dans cette liste.')
             : unpaid
                 .map(
                   (st) => `<tr>
           <td>${esc(st.full_name)}</td>
-          <td>${Math.round(st.amount_due || 0)} DH</td>
+          ${subjectTd(st)}
+          <td>${dh(st.amount_due ?? st.remaining_this_month)}</td>
           <td>${esc(st.due_date_label || formatDateFr(st.due_date))}</td>
+          <td>${st.days_late || 0}</td>
         </tr>`
                 )
                 .join('')
@@ -198,20 +255,21 @@ function renderPaymentTrackingTables(data) {
       </tbody>
     </table>
 
-    <h2 class="section-title">Retard de plus d’un mois (${overdue.length})</h2>
+    <h2 class="section-title">${esc(lateTitle)} (${overdue.length})</h2>
     <table class="report-table">
-      <thead><tr><th>Nom</th><th>Montant dû</th><th>Échéance</th><th>Jours de retard</th></tr></thead>
+      <thead><tr><th>Nom</th>${subjectTh}<th>Montant dû</th><th>Échéance</th><th>Jours de retard</th></tr></thead>
       <tbody>
         ${
           overdue.length === 0
-            ? emptyRow(4, 'Aucun retard de plus d’un mois.')
+            ? emptyRow(unpaidCols, 'Personne dans cette liste.')
             : overdue
                 .map(
                   (st) => `<tr>
           <td>${esc(st.full_name)}</td>
-          <td>${Math.round(st.amount_due || 0)} DH</td>
+          ${subjectTd(st)}
+          <td>${dh(st.amount_due ?? st.remaining_this_month)}</td>
           <td>${esc(st.due_date_label || formatDateFr(st.due_date))}</td>
-          <td>${st.days_late || 0} jour${st.days_late > 1 ? 's' : ''}</td>
+          <td>${st.days_late || 0} jour${Number(st.days_late) > 1 ? 's' : ''}</td>
         </tr>`
                 )
                 .join('')
@@ -219,13 +277,6 @@ function renderPaymentTrackingTables(data) {
       </tbody>
     </table>
   `;
-}
-
-function statusClass(status) {
-  if (status === 'paye') return 'status-paid';
-  if (status === 'en_retard') return 'status-late';
-  if (status === 'partiel') return 'status-partial';
-  return 'status-unpaid';
 }
 
 function wrapReport(title, bodyHtml, { landscape = false, logoDataUri = null } = {}) {
@@ -242,7 +293,7 @@ function wrapReport(title, bodyHtml, { landscape = false, logoDataUri = null } =
   ${bodyHtml}
   <div class="report-footer">
     <span>${esc(title)} — Généré le ${generated}</span>
-    <span>GSM Sidi Moumen</span>
+    <span>GSM Mohammedia</span>
   </div>
 </body>
 </html>`;
@@ -265,35 +316,40 @@ export function buildClassReportHtml(data) {
       <span><strong>Généré le :</strong> ${formatDateFr(data.generated_at)}</span>
     </div>
 
-    <h2 class="section-title">Résumé — ${esc(data.period_label)}${data.scope_label ? ` · ${esc(data.scope_label)}` : ''}</h2>
+    <h2 class="section-title">Résumé — ${esc(data.period_label)}</h2>
     <div class="kpi-grid">
-      <div class="kpi"><div class="label">Total élèves</div><div class="value">${s.total_students}</div></div>
-      <div class="kpi"><div class="label">Ont payé</div><div class="value">${s.paid_students}</div></div>
-      <div class="kpi"><div class="label">Pas encore payé</div><div class="value">${s.unpaid_current ?? Math.max(0, (s.unpaid_students || 0) - (s.overdue_over_month || 0))}</div></div>
-      <div class="kpi"><div class="label">Retard &gt; 1 mois</div><div class="value">${s.overdue_over_month ?? s.late_students ?? 0}</div></div>
+      <div class="kpi"><div class="label">Total élèves</div><div class="value">${s?.total_students ?? s?.total ?? 0}</div></div>
+      <div class="kpi"><div class="label">Ont payé</div><div class="value">${s?.paid_students ?? s?.paid ?? 0}</div></div>
+      <div class="kpi"><div class="label">Pas encore payé</div><div class="value">${s?.unpaid_current ?? Math.max(0, (s?.unpaid_students || 0) - (s?.overdue_over_month || 0))}</div></div>
+      <div class="kpi"><div class="label">Retard &gt; 1 mois</div><div class="value">${s?.overdue_over_month ?? s?.late_students ?? s?.late ?? 0}</div></div>
+      <div class="kpi"><div class="label">À encaisser</div><div class="value">${moneyDh(s?.remaining_to_collect ?? s?.remaining_total)}</div></div>
     </div>
 
-  ${renderPaymentTrackingTables(data)}
-
-    <h2 class="section-title">Résumé des matières</h2>
+    ${
+      (data.subjects || []).length
+        ? `<h2 class="section-title">Matières et professeurs</h2>
     <table class="report-table">
       <thead>
-        <tr><th>Matière</th><th>Professeur</th><th>Inscrits</th><th>Payés</th><th>Non payés</th></tr>
+        <tr><th>Matière</th><th>Professeur</th><th>Inscrits</th><th>Payés</th><th>Pas encore payés</th></tr>
       </thead>
       <tbody>
-        ${(data.subjects || [])
+        ${data.subjects
           .map(
             (sub) => `<tr>
           <td>${esc(sub.subject_name)}</td>
-          <td>${esc(sub.teacher_name)}</td>
-          <td>${sub.enrolled_count}</td>
-          <td>${sub.paid_count}</td>
-          <td>${sub.unpaid_count}</td>
+          <td>${esc(sub.teacher_name || '—')}</td>
+          <td>${sub.enrolled_count ?? 0}</td>
+          <td>${sub.paid_count ?? 0}</td>
+          <td>${sub.unpaid_count ?? 0}</td>
         </tr>`
           )
           .join('')}
       </tbody>
-    </table>
+    </table>`
+        : ''
+    }
+
+  ${renderPaymentTrackingTables({ ...data, show_student_subjects: (data.subjects || []).length > 0 })}
   `;
   return wrapReport(`Rapport de classe — ${data.level.name}`, body, {
     landscape: data.landscape,
@@ -301,94 +357,118 @@ export function buildClassReportHtml(data) {
   });
 }
 
+const TEACHER_LISTS = {
+  unpaid_title: 'Pas encore payé (7 jours ou moins)',
+  late_title: 'Retard de plus de 7 jours',
+};
+
 export function buildTeacherReportHtml(data) {
-  const t = data.totals;
   const logo = data.logoDataUri || null;
+  const sections = (data.sections || []).filter((sec) => (sec.student_count || 0) > 0 || data.scope_label);
+  const counts = sections.reduce(
+    (acc, sec) => {
+      const lists = sec.payment_lists || {};
+      acc.total += sec.student_count || 0;
+      acc.paid += (lists.paid || []).length;
+      acc.soon += (lists.unpaid || []).length;
+      acc.late += (lists.overdue_over_month || []).length;
+      return acc;
+    },
+    { total: 0, paid: 0, soon: 0, late: 0 }
+  );
+  const body = `
+    <header class="report-header">
+      ${logo ? `<img class="report-logo" src="${logo}" alt="GSM" />` : ''}
+      <div class="report-title-block">
+        <h1>${esc(data.teacher.full_name)}</h1>
+        <p class="subtitle">${esc(data.school_name)} — élèves de ce professeur</p>
+      </div>
+    </header>
+    <div class="meta-row">
+      <span><strong>Période :</strong> ${esc(data.period_label)}</span>
+      ${data.teacher.phone ? `<span><strong>Téléphone :</strong> ${esc(data.teacher.phone)}</span>` : ''}
+      ${data.scope_label ? `<span><strong>Périmètre :</strong> ${esc(data.scope_label)}</span>` : ''}
+    </div>
+    <div class="kpi-grid">
+      <div class="kpi"><div class="label">Élèves</div><div class="value">${counts.total}</div></div>
+      <div class="kpi"><div class="label">Ont payé</div><div class="value">${counts.paid}</div></div>
+      <div class="kpi"><div class="label">≤ 7 jours</div><div class="value">${counts.soon}</div></div>
+      <div class="kpi"><div class="label">&gt; 7 jours</div><div class="value">${counts.late}</div></div>
+    </div>
+    ${
+      sections.length === 0
+        ? '<p>Aucun élève pour ce professeur sur cette période.</p>'
+        : sections
+            .map(
+              (sec) => `
+      <h2 class="section-title">${esc(sec.level_name)} — ${esc(sec.subject_name)}</h2>
+      ${renderPaymentTrackingTables({ payment_lists: sec.payment_lists, ...TEACHER_LISTS })}`
+            )
+            .join('')
+    }
+  `;
+  return wrapReport(`Professeur — ${data.teacher.full_name}`, body, {
+    landscape: false,
+    logoDataUri: logo,
+  });
+}
+
+export function buildCenterReportHtml(data) {
+  const logo = data.logoDataUri || null;
+  const classes = data.classes || [];
+  const s = data.summary || {};
   const body = `
     <header class="report-header">
       ${logo ? `<img class="report-logo" src="${logo}" alt="GSM" />` : ''}
       <div class="report-title-block">
         <h1>${esc(data.school_name)}</h1>
-        <p class="subtitle">Liste des élèves — ${esc(data.teacher.full_name)}${data.scope_label ? ` · ${esc(data.scope_label)}` : ''}</p>
+        <p class="subtitle">Rapport du centre</p>
       </div>
     </header>
     <div class="meta-row">
-      <span><strong>Téléphone :</strong> ${esc(data.teacher.phone)}</span>
       <span><strong>Période :</strong> ${esc(data.period_label)}</span>
       <span><strong>Généré le :</strong> ${formatDateFr(data.generated_at)}</span>
     </div>
-
-    <h2 class="section-title">Classes et matières</h2>
-    <table class="report-table">
-      <thead>
-        <tr><th>Classe</th><th>Matière</th><th>Tarif prof / élève</th><th>Élèves</th><th>Payés</th><th>Non payés</th></tr>
-      </thead>
-      <tbody>
-        ${(data.assignments || [])
-          .map(
-            (a) => `<tr>
-          <td>${esc(a.level_name)}</td>
-          <td>${esc(a.subject_name)}</td>
-          <td>${esc(a.rate_label)}</td>
-          <td>${a.student_count}</td>
-          <td>${a.paid_student_count}</td>
-          <td>${a.unpaid_student_count}</td>
-        </tr>`
-          )
-          .join('')}
-      </tbody>
-    </table>
-
-    <h2 class="section-title">Liste des élèves par matière</h2>
-    ${(data.sections || [])
-      .map(
-        (sec) => `
-      <div class="assignment-block">
-        <h3>${esc(sec.level_name)} — ${esc(sec.subject_name)} (${sec.student_count} élève${sec.student_count > 1 ? 's' : ''})</h3>
-        ${
-          sec.payment_lists
-            ? renderPaymentTrackingTables({ payment_lists: sec.payment_lists })
-            : `<table class="report-table">
-          <thead>
-            <tr>
-              <th>Nom élève</th><th>Classe</th><th>Matière</th><th>Prix mensuel</th><th>Part matière</th><th>Statut</th><th>Montant prof</th>
-            </tr>
-          </thead>
-          <tbody>
-            ${(sec.students || [])
-              .map(
-                (st) => `<tr>
-              <td>${esc(st.full_name)}</td>
-              <td>${esc(st.level_name)}</td>
-              <td>${esc(st.subject_name)}</td>
-              <td>${Math.round(st.monthly_price)} DH</td>
-              <td>${Math.round(st.subject_amount)} DH</td>
-              <td class="${statusClass(st.payment_status)}">${esc(st.payment_label)}</td>
-              <td>${Math.round(st.teacher_amount)} DH</td>
-            </tr>`
-              )
-              .join('')}
-          </tbody>
-        </table>`
-        }
-      </div>`
-      )
-      .join('')}
-
-    <div class="totals-box">
-      <h3>Total professeur — ${esc(data.period_label)}</h3>
-      <div class="totals-grid">
-        <div class="item"><span>Élèves</span><strong>${t.total_students}</strong></div>
-        <div class="item"><span>Payés</span><strong>${t.paid_students}</strong></div>
-        <div class="item"><span>Non payés</span><strong>${t.unpaid_students}</strong></div>
-        <div class="item"><span>Dû au professeur</span><strong>${Math.round(t.teacher_due)} DH</strong></div>
-        <div class="item"><span>Déjà payé</span><strong>${Math.round(t.teacher_paid)} DH</strong></div>
-        <div class="item"><span>Reste à verser</span><strong>${Math.round(t.teacher_balance)} DH</strong></div>
-      </div>
+    <div class="kpi-grid">
+      <div class="kpi"><div class="label">Élèves</div><div class="value">${s.total_students ?? 0}</div></div>
+      <div class="kpi"><div class="label">Ont payé</div><div class="value">${s.paid_students ?? 0}</div></div>
+      <div class="kpi"><div class="label">Pas encore payé</div><div class="value">${s.unpaid_current ?? 0}</div></div>
+      <div class="kpi"><div class="label">Retard &gt; 1 mois</div><div class="value">${s.overdue_over_month ?? 0}</div></div>
     </div>
+    ${
+      classes.length === 0
+        ? '<p>Aucune classe avec des élèves pour cette période.</p>'
+        : classes
+            .map(
+              (cls) => `
+      <h2 class="section-title">${esc(cls.level_name)} — ${cls.summary?.total_students ?? 0} élève${(cls.summary?.total_students ?? 0) > 1 ? 's' : ''}</h2>
+      ${
+        (cls.subjects || []).length
+          ? `<table class="report-table">
+        <thead><tr><th>Matière</th><th>Professeur</th><th>Inscrits</th><th>Payés</th></tr></thead>
+        <tbody>
+          ${cls.subjects
+            .map(
+              (sub) => `<tr>
+            <td>${esc(sub.subject_name)}</td>
+            <td>${esc(sub.teacher_name || '—')}</td>
+            <td>${sub.enrolled_count ?? 0}</td>
+            <td>${sub.paid_count ?? 0}</td>
+          </tr>`
+            )
+            .join('')}
+        </tbody>
+      </table>`
+          : ''
+      }
+      ${renderPaymentTrackingTables({
+        payment_lists: cls.payment_lists,
+        not_enrolled: cls.not_enrolled,
+        show_student_subjects: true,
+      })}`
+            )
+            .join('')
+    }
   `;
-  return wrapReport(`Fiche professeur — ${data.teacher.full_name}`, body, {
-    landscape: data.landscape,
-    logoDataUri: logo,
-  });
+  return wrapReport(`Centre — ${data.period_label}`, body, { logoDataUri: logo });
 }

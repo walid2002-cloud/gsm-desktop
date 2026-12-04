@@ -4,9 +4,19 @@
 import { supabase } from '../lib/supabase';
 import { getTeacherPaymentSummary, teacherPayrollSynthesis, teacherPayrollDetailLines, monthToPeriod } from '../logic/teacherPayroll.js';
 import { buildClassPaymentTracking } from '../logic/classTracking.js';
-import { buildClassReportHtml, buildTeacherReportHtml } from '../logic/reportHtml.js';
+import { buildClassReportHtml, buildCenterReportHtml, buildTeacherReportHtml } from '../logic/reportHtml.js';
+import { formatMonthLabel } from '../utils/month.js';
 import { previewStudentsFromRows, buildCommitPayload } from '../logic/importStudents.js';
 import { buildWhatsAppPayload } from '../logic/whatsapp.js';
+import { roundMoney, SETTLED_REMAINDER } from '../logic/money.js';
+import {
+  daysLate,
+  expectedForViewedMonth,
+  isCallListEligible,
+  todayStr,
+} from '../logic/paymentSchedule.js';
+import { displayCycle } from '../utils/cycles.js';
+import { buildLevelSubjectBreakdown } from '../logic/subjectMonth.js';
 import {
   buildStudentsTemplateAoA,
   buildTeachersTemplateAoA,
@@ -30,6 +40,33 @@ async function rpc(name, args = {}) {
   const { data, error } = await supabase.rpc(name, args);
   if (error) errFrom(error);
   return data;
+}
+
+/** Écriture sans RETURNING : la secrétaire n’a pas le droit de relire les parts prof. */
+async function restMinimal(path, method, body) {
+  const { data: sess, error: sessErr } = await supabase.auth.getSession();
+  if (sessErr || !sess?.session?.access_token) errFrom(sessErr || { message: 'Session expirée' });
+  const url = import.meta.env.VITE_SUPABASE_URL;
+  const anon = import.meta.env.VITE_SUPABASE_ANON_KEY;
+  const res = await fetch(`${url}/rest/v1/${path}`, {
+    method,
+    headers: {
+      apikey: anon,
+      Authorization: `Bearer ${sess.session.access_token}`,
+      'Content-Type': 'application/json',
+      Prefer: 'return=minimal',
+    },
+    body: body == null ? undefined : JSON.stringify(body),
+  });
+  if (!res.ok) {
+    let message = await res.text();
+    try {
+      message = JSON.parse(message).message || message;
+    } catch {
+      /* texte brut */
+    }
+    errFrom({ message: message || 'Erreur Supabase', code: String(res.status) });
+  }
 }
 
 async function meRole() {
@@ -72,6 +109,7 @@ function payrollCtxFromFinance(fin) {
     levels: fin.levels || [],
     subjects: fin.subjects || [],
     teacherPayments: fin.teacher_payments || [],
+    studentsById: indexBy(fin.students || [], 'id'),
   };
 }
 
@@ -115,6 +153,731 @@ function runClassTracking(ctx, subjectId = null) {
   return buildClassPaymentTracking({ ...base, subjectId });
 }
 
+function cycleKeyOf(level) {
+  if (!level) return '';
+  if (level.cycle === 'independant' || level.name === 'Communication') return 'independant';
+  return level.cycle || '';
+}
+
+/** Élèves au format page Paiements secrétaire / getSecretaryLevelDetail. */
+function mapSecretaryClassStudents(tracking) {
+  return (tracking?.students || []).map((st) => {
+    const status = st.not_enrolled
+      ? 'non_inscrit'
+      : st.payment_status === 'en_retard'
+        ? 'en_retard'
+        : st.payment_status || 'non_paye';
+    return {
+      id: st.student_id,
+      student_id: st.student_id,
+      full_name: st.full_name,
+      student_phone: st.phone || st.student_phone || null,
+      active_subscription_id: st.subscription_id || null,
+      monthly_price: st.monthly_price,
+      paid_this_month: roundMoney(st.paid_this_month),
+      remaining_this_month: roundMoney(st.amount_due ?? st.remaining_this_month),
+      amount_due: roundMoney(st.amount_due),
+      month_status: status,
+      subscription_due: st.due_date || null,
+      due_date: st.due_date || null,
+      days_late: st.days_late || 0,
+      subject_names: st.subject_names || null,
+      continuation_status: 'continuing',
+      not_enrolled: !!st.not_enrolled,
+    };
+  });
+}
+
+async function subjectLinesBySubscription(ctx) {
+  const { data: subjects } = await supabase.from('subjects').select('id, name');
+  const { data: teachers } = await supabase.from('teachers').select('id, full_name');
+  const subjectName = Object.fromEntries((subjects || []).map((s) => [Number(s.id), s.name]));
+  const teacherName = Object.fromEntries((teachers || []).map((t) => [Number(t.id), t.full_name]));
+  const bySub = {};
+  for (const row of ctx?.subscription_subject_ids || []) {
+    const sid = Number(row.subscription_id);
+    if (!bySub[sid]) bySub[sid] = [];
+    bySub[sid].push({
+      subject_id: Number(row.subject_id),
+      subject_name: subjectName[Number(row.subject_id)] || `Matière ${row.subject_id}`,
+      teacher_id: row.teacher_id == null ? null : Number(row.teacher_id),
+      teacher_name: row.teacher_id == null ? null : teacherName[Number(row.teacher_id)] || '—',
+    });
+  }
+  return bySub;
+}
+
+function withSubjectLines(rows, bySub) {
+  return (rows || []).map((st) => ({
+    ...st,
+    subject_lines: bySub[Number(st.subscription_id)] || [],
+  }));
+}
+
+const PDF_LATE_AFTER_DAYS = 7;
+
+const CALL_STATUS_LABELS = {
+  a_appeler: 'À réclamer',
+  appele: 'Appelé',
+  a_rappeler: 'À rappeler',
+};
+
+function paidSinceDue(payments, subscriptionId, dueDate, today) {
+  const start = String(dueDate || '').slice(0, 10);
+  if (!start) return 0;
+  const end = String(today).slice(0, 10);
+  return roundMoney(
+    (payments || []).reduce((sum, p) => {
+      if (Number(p.subscription_id) !== Number(subscriptionId)) return sum;
+      const d = String(p.payment_date || '').slice(0, 10);
+      if (d < start || d > end) return sum;
+      return sum + Number(p.amount || 0);
+    }, 0)
+  );
+}
+
+/** Impayés du mois en cours. À réclamer seulement après plus de 7 jours. */
+async function loadFollowUp() {
+  const today = todayStr();
+  const [{ data: subs, error: subErr }, { data: students, error: stErr }, { data: levels, error: lvErr }, { data: payments, error: payErr }, { data: logs, error: logErr }] =
+    await Promise.all([
+      supabase
+        .from('subscriptions')
+        .select('id, student_id, level_id, total_price, start_date, due_date, status, payment_status, billing_rule, first_payment_override, billing_period_start')
+        .eq('status', 'active'),
+      supabase.from('students').select('id, full_name, student_phone, parent_phone, status, continuation_status, level_id'),
+      supabase.from('levels').select('id, name'),
+      supabase.from('payments').select('subscription_id, amount, payment_date'),
+      supabase.from('payment_call_logs').select('id, student_id, due_date, status, call_date, note').order('id', { ascending: false }),
+    ]);
+  if (subErr) errFrom(subErr);
+  if (stErr) errFrom(stErr);
+  if (lvErr) errFrom(lvErr);
+  if (payErr) errFrom(payErr);
+  if (logErr) errFrom(logErr);
+
+  const studentById = Object.fromEntries((students || []).map((s) => [Number(s.id), s]));
+  const levelName = Object.fromEntries((levels || []).map((l) => [Number(l.id), l.name]));
+  const latestLog = {};
+  for (const log of logs || []) {
+    const key = `${log.student_id}|${String(log.due_date || '').slice(0, 10)}`;
+    if (!latestLog[key]) latestLog[key] = log;
+  }
+
+  const claim = [];
+  const todayRows = [];
+  const upcoming = [];
+  for (const sub of subs || []) {
+    const stu = studentById[Number(sub.student_id)];
+    if (!stu || stu.status !== 'active' || stu.continuation_status === 'stopped') continue;
+    const due = String(sub.due_date || '').slice(0, 10);
+    if (!due) continue;
+    const expected = expectedForViewedMonth(sub, due.slice(0, 7));
+    const paid = paidSinceDue(payments, sub.id, due, today);
+    const remaining = roundMoney(Math.max(0, expected - paid));
+    if (remaining <= SETTLED_REMAINDER) continue;
+    const late = daysLate(due, today);
+    const log = latestLog[`${stu.id}|${due}`];
+    const row = {
+      student_id: stu.id,
+      subscription_id: sub.id,
+      full_name: stu.full_name,
+      level_name: levelName[Number(sub.level_id)] || levelName[Number(stu.level_id)] || '',
+      phone: stu.student_phone || stu.parent_phone || null,
+      student_phone: stu.student_phone,
+      parent_phone: stu.parent_phone,
+      amount_due: remaining,
+      remaining_amount: remaining,
+      monthly_price: expected,
+      total_price: roundMoney(sub.total_price),
+      due_date: due,
+      days_late: late,
+      isPartial: paid > SETTLED_REMAINDER,
+      payment_status: paid > SETTLED_REMAINDER ? 'partiel' : 'en_retard',
+      call_status: log?.status || 'a_appeler',
+      call_status_label: CALL_STATUS_LABELS[log?.status] || CALL_STATUS_LABELS.a_appeler,
+      call_date: log?.call_date || null,
+      call_note: log?.note || null,
+    };
+    if (due === today) {
+      todayRows.push({ ...row, alertStatus: 'today', payment_status: row.isPartial ? 'partiel' : 'non_paye' });
+    } else if (due > today) {
+      upcoming.push({ ...row, alertStatus: 'upcoming', payment_status: row.isPartial ? 'partiel' : 'non_paye' });
+    } else if (isCallListEligible(due, today)) {
+      claim.push({ ...row, alertStatus: 'late' });
+    }
+  }
+  const byName = (a, b) => String(a.full_name || '').localeCompare(String(b.full_name || ''), 'fr');
+  claim.sort((a, b) => b.days_late - a.days_late || byName(a, b));
+  todayRows.sort(byName);
+  upcoming.sort(byName);
+  return {
+    todayDate: today,
+    claim,
+    today: todayRows,
+    upcoming,
+    counts: { late: claim.length, today: todayRows.length, upcoming: upcoming.length },
+  };
+}
+
+function splitTeacherStudents(students) {
+  const paid = [];
+  const unpaid = [];
+  const overdue = [];
+  for (const st of students || []) {
+    if (st.not_enrolled) continue;
+    if (st.bucket === 'paid') paid.push(st);
+    else if (Number(st.days_late || 0) > PDF_LATE_AFTER_DAYS) overdue.push(st);
+    else unpaid.push(st);
+  }
+  return { paid, unpaid, overdue_over_month: overdue };
+}
+
+async function levelSubjectCatalog(levelId) {
+  const { data: levelSubjects, error } = await supabase
+    .from('level_subjects')
+    .select('subject_id, subjects(id, name)')
+    .eq('level_id', levelId);
+  if (error) errFrom(error);
+  const { data: assigns, error: assignErr } = await supabase
+    .from('teacher_subjects')
+    .select('subject_id, teacher_id')
+    .eq('level_id', levelId);
+  if (assignErr) errFrom(assignErr);
+  const { data: teachers } = await supabase.from('teachers').select('id, full_name');
+  const teacherName = Object.fromEntries((teachers || []).map((t) => [Number(t.id), t.full_name]));
+  const assignBySubject = {};
+  for (const row of assigns || []) assignBySubject[Number(row.subject_id)] = row;
+  return (levelSubjects || []).map((ls) => {
+    const subjectId = Number(ls.subject_id || ls.subjects?.id);
+    const assign = assignBySubject[subjectId];
+    return {
+      subject_id: subjectId,
+      subject_name: ls.subjects?.name || `Matière ${subjectId}`,
+      teacher_id: assign?.teacher_id == null ? null : Number(assign.teacher_id),
+      teacher_name: assign?.teacher_id == null ? null : teacherName[Number(assign.teacher_id)] || '—',
+    };
+  });
+}
+
+function subjectStats(catalog, paymentLists) {
+  const groups = [
+    ['paid', paymentLists.paid || []],
+    ['other', [...(paymentLists.unpaid || []), ...(paymentLists.overdue_over_month || [])]],
+  ];
+  return (catalog || []).map((sub) => {
+    let enrolled = 0;
+    let paid = 0;
+    let unpaid = 0;
+    for (const [kind, rows] of groups) {
+      for (const st of rows) {
+        if (!(st.subject_lines || []).some((l) => Number(l.subject_id) === Number(sub.subject_id))) continue;
+        enrolled += 1;
+        if (kind === 'paid') paid += 1;
+        else unpaid += 1;
+      }
+    }
+    return { ...sub, enrolled_count: enrolled, paid_count: paid, unpaid_count: unpaid };
+  });
+}
+
+async function classReportPack(levelId, month) {
+  const ctx = await rpc('gsm_class_tracking_context', { p_level_id: levelId, p_month: month });
+  const tracking = runClassTracking(ctx);
+  if (!tracking) errFrom({ message: 'Classe introuvable' });
+  const bySub = await subjectLinesBySubscription(ctx);
+  const lists = tracking.payment_lists || {};
+  const payment_lists = {
+    paid: withSubjectLines(lists.paid, bySub),
+    unpaid: withSubjectLines(lists.unpaid, bySub),
+    overdue_over_month: withSubjectLines(lists.overdue_over_month, bySub),
+  };
+  return {
+    level: tracking.level,
+    summary: tracking.summary,
+    payment_lists,
+    not_enrolled: withSubjectLines(tracking.not_enrolled, bySub),
+    subjects: subjectStats(await levelSubjectCatalog(levelId), payment_lists),
+  };
+}
+
+async function teacherReportPack(teacherId, month, { levelId, subjectId } = {}) {
+  const { data: teacher, error } = await supabase
+    .from('teachers')
+    .select('id, full_name, phone')
+    .eq('id', teacherId)
+    .maybeSingle();
+  if (error) errFrom(error);
+  if (!teacher) errFrom({ message: 'Professeur introuvable' });
+  const { data: assigns, error: assignErr } = await supabase
+    .from('teacher_subjects')
+    .select('level_id, subject_id')
+    .eq('teacher_id', teacherId);
+  if (assignErr) errFrom(assignErr);
+  let rows = assigns || [];
+  if (levelId) rows = rows.filter((r) => Number(r.level_id) === Number(levelId));
+  if (subjectId) rows = rows.filter((r) => Number(r.subject_id) === Number(subjectId));
+  const { data: levels } = await supabase.from('levels').select('id, name');
+  const { data: subjects } = await supabase.from('subjects').select('id, name');
+  const levelName = Object.fromEntries((levels || []).map((l) => [Number(l.id), l.name]));
+  const subjectName = Object.fromEntries((subjects || []).map((s) => [Number(s.id), s.name]));
+  const byLevel = new Map();
+  for (const row of rows) {
+    const lid = Number(row.level_id);
+    if (!byLevel.has(lid)) byLevel.set(lid, []);
+    byLevel.get(lid).push(row);
+  }
+  const sections = [];
+  for (const [lid, subjectRows] of byLevel) {
+    const ctx = await rpc('gsm_class_tracking_context', { p_level_id: lid, p_month: month });
+    const tracking = runClassTracking(ctx);
+    if (!tracking) continue;
+    const bySub = await subjectLinesBySubscription(ctx);
+    const students = withSubjectLines(tracking.students || [], bySub);
+    for (const row of subjectRows) {
+      const sid = Number(row.subject_id);
+      const mine = students.filter((st) =>
+        (st.subject_lines || []).some(
+          (l) => Number(l.subject_id) === sid && Number(l.teacher_id) === Number(teacherId)
+        )
+      );
+      sections.push({
+        level_name: levelName[lid] || tracking.level?.name || 'Classe',
+        subject_name: subjectName[sid] || `Matière ${sid}`,
+        student_count: mine.filter((st) => !st.not_enrolled).length,
+        payment_lists: splitTeacherStudents(mine),
+      });
+    }
+  }
+  sections.sort((a, b) =>
+    `${a.level_name} ${a.subject_name}`.localeCompare(`${b.level_name} ${b.subject_name}`, 'fr')
+  );
+  const scope = sections.length === 1 && (levelId || subjectId) ? `${sections[0].level_name} — ${sections[0].subject_name}` : '';
+  return { teacher, sections, scope_label: scope };
+}
+
+async function centerReportPack(month) {
+  const { data: levels, error } = await supabase.from('levels').select('*').eq('is_active', 1);
+  if (error) errFrom(error);
+  const cycleOrder = { lycee: 0, college: 1, primaire: 2, independant: 3 };
+  const sorted = [...(levels || [])].sort((a, b) => {
+    const ca = cycleOrder[a.cycle] ?? 9;
+    const cb = cycleOrder[b.cycle] ?? 9;
+    if (ca !== cb) return ca - cb;
+    return String(a.name || '').localeCompare(String(b.name || ''), 'fr');
+  });
+  const classes = [];
+  const summary = { total_students: 0, paid_students: 0, unpaid_current: 0, overdue_over_month: 0 };
+  for (const level of sorted) {
+    const pack = await classReportPack(level.id, month);
+    const total = pack.summary?.total_students ?? pack.summary?.total ?? 0;
+    if (!total) continue;
+    summary.total_students += Number(pack.summary?.total_students || 0);
+    summary.paid_students += Number(pack.summary?.paid_students || 0);
+    summary.unpaid_current += Number(pack.summary?.unpaid_current || 0);
+    summary.overdue_over_month += Number(pack.summary?.overdue_over_month || 0);
+    classes.push({
+      level_name: pack.level?.name || level.name,
+      summary: pack.summary,
+      subjects: pack.subjects,
+      payment_lists: pack.payment_lists,
+      not_enrolled: pack.not_enrolled,
+    });
+  }
+  return { summary, classes };
+}
+
+/** Remplace les matières d’une inscription active. Le prix mensuel est conservé et réparti. */
+async function replaceSubscriptionSubjects(subscriptionId, subjectIds, totalPrice) {
+  const { data: sub, error } = await supabase
+    .from('subscriptions')
+    .select('id, student_id, level_id, total_price, paid_amount, status')
+    .eq('id', subscriptionId)
+    .single();
+  if (error) errFrom(error);
+  if (sub.status !== 'active') errFrom({ message: 'Seul un abonnement actif peut être modifié' });
+  const ids = [...new Set((subjectIds || []).map(Number))].filter(Boolean);
+  if (!ids.length) errFrom({ message: 'Au moins une matière est requise' });
+  const monthly = roundMoney(totalPrice != null && totalPrice !== '' ? totalPrice : sub.total_price);
+  const { data: previous } = await supabase
+    .from('subscription_subjects')
+    .select('subject_id')
+    .eq('subscription_id', subscriptionId);
+  const splits = await rpc('gsm_compute_splits', {
+    p_level_id: Number(sub.level_id),
+    p_subject_ids: ids,
+    p_monthly_price: monthly,
+  });
+  await restMinimal(`subscription_subjects?subscription_id=eq.${subscriptionId}`, 'DELETE');
+  const rows = (splits || []).map((sp) => ({
+    subscription_id: subscriptionId,
+    subject_id: sp.subject_id,
+    teacher_id: sp.teacher_id,
+    subject_amount: sp.subject_amount,
+    teacher_percentage: sp.teacher_percentage,
+    teacher_amount: sp.teacher_amount,
+    school_amount: sp.school_amount,
+    remuneration_mode: sp.remuneration_mode || 'percentage',
+    fixed_amount_per_student: sp.fixed_amount_per_student ?? null,
+  }));
+  if (rows.length) await restMinimal('subscription_subjects', 'POST', rows);
+  const paid = Number(sub.paid_amount || 0);
+  const { error: upErr } = await supabase
+    .from('subscriptions')
+    .update({
+      total_price: monthly,
+      remaining_amount: roundMoney(Math.max(0, monthly - paid)),
+    })
+    .eq('id', subscriptionId);
+  if (upErr) errFrom(upErr);
+  const today = new Date().toISOString().slice(0, 10);
+  const removed = (previous || []).map((r) => Number(r.subject_id)).filter((id) => !ids.includes(id));
+  for (const subjectId of ids) {
+    await supabase.from('student_subject_history').upsert(
+      {
+        student_id: sub.student_id,
+        subject_id: subjectId,
+        level_id: sub.level_id,
+        status: 'active',
+        started_at: today,
+        ended_at: null,
+      },
+      { onConflict: 'student_id,subject_id,level_id' }
+    );
+  }
+  for (const subjectId of removed) {
+    await supabase
+      .from('student_subject_history')
+      .update({ status: 'stopped', ended_at: today })
+      .eq('student_id', sub.student_id)
+      .eq('subject_id', subjectId)
+      .eq('level_id', sub.level_id);
+  }
+  return { ok: true, subject_ids: ids, total_price: monthly };
+}
+
+async function buildSecretaryLevelPayload(levelId, month, subjectId = null) {
+  const ctx = await rpc('gsm_class_tracking_context', { p_level_id: levelId, p_month: month || null });
+  const tracking = runClassTracking(ctx, subjectId);
+  if (!tracking) return null;
+  const bySub = await subjectLinesBySubscription(ctx);
+  const lists = tracking.payment_lists || {};
+  tracking.payment_lists = {
+    paid: withSubjectLines(lists.paid, bySub),
+    unpaid: withSubjectLines(lists.unpaid, bySub),
+    overdue_over_month: withSubjectLines(lists.overdue_over_month, bySub),
+  };
+  tracking.not_enrolled = withSubjectLines(tracking.not_enrolled, bySub);
+  const students = mapSecretaryClassStudents(tracking);
+  return {
+    level: tracking.level,
+    month: tracking.month,
+    summary: {
+      ...tracking.summary,
+      total: tracking.summary.total ?? tracking.summary.total_students ?? students.length,
+      paid: tracking.summary.paid ?? tracking.summary.paid_students ?? 0,
+      unpaid: tracking.summary.unpaid ?? tracking.summary.unpaid_students ?? 0,
+      late: tracking.summary.late ?? tracking.summary.overdue_over_month ?? 0,
+      unpaid_current: tracking.summary.unpaid_current ?? 0,
+      overdue_over_month: tracking.summary.overdue_over_month ?? 0,
+      remaining_to_collect: roundMoney(tracking.summary.remaining_to_collect),
+      no_subscription: tracking.summary.no_subscription ?? (tracking.not_enrolled || []).length,
+    },
+    payment_lists: tracking.payment_lists,
+    not_enrolled: tracking.not_enrolled || [],
+    students,
+  };
+}
+
+/** Détail classe admin (liste hub Élèves). */
+async function buildAdminLevelDetail(levelId, month = null) {
+  const ctx = await rpc('gsm_class_tracking_context', {
+    p_level_id: levelId,
+    p_month: month || new Date().toISOString().slice(0, 7),
+  });
+  const tracking = runClassTracking(ctx);
+  const level = ctx.level || tracking?.level;
+  if (!level) return null;
+
+  const byTrack = Object.fromEntries((tracking?.students || []).map((s) => [Number(s.student_id), s]));
+  const subjectNameBySub = {};
+  const { data: subjRows } = await supabase
+    .from('subscription_subjects')
+    .select('subscription_id, subjects(name)')
+    .in(
+      'subscription_id',
+      (ctx.subscriptions || []).map((s) => s.id).concat([0])
+    );
+  for (const row of subjRows || []) {
+    if (!subjectNameBySub[row.subscription_id]) subjectNameBySub[row.subscription_id] = [];
+    if (row.subjects?.name) subjectNameBySub[row.subscription_id].push(row.subjects.name);
+  }
+
+  const students = (ctx.students || [])
+    .filter((s) => s.status === 'active' && Number(s.level_id) === Number(levelId))
+    .map((s) => {
+      const tr = byTrack[s.id];
+      const sub = (ctx.subscriptions || []).find((x) => Number(x.student_id) === Number(s.id) && x.status === 'active');
+      return {
+        ...s,
+        id: s.id,
+        full_name: s.full_name,
+        level_name: level.name,
+        active_subscription_id: sub?.id || tr?.subscription_id || null,
+        subscription_total: sub?.total_price ?? tr?.monthly_price ?? null,
+        subscription_payment_status: tr?.not_enrolled
+          ? null
+          : tr?.payment_status || sub?.payment_status || null,
+        subscription_due: tr?.due_date || sub?.due_date || null,
+        subject_names: sub ? (subjectNameBySub[sub.id] || []).join(', ') : null,
+      };
+    })
+    .sort((a, b) => String(a.full_name).localeCompare(String(b.full_name), 'fr'));
+
+  let paid = 0;
+  let late = 0;
+  let watch = 0;
+  let noSub = 0;
+  for (const s of students) {
+    if (!s.active_subscription_id) {
+      noSub += 1;
+      continue;
+    }
+    const st = s.subscription_payment_status;
+    if (st === 'paye') paid += 1;
+    else if (st === 'en_retard') late += 1;
+    else watch += 1;
+  }
+
+  const { data: levelSubjects } = await supabase
+    .from('level_subjects')
+    .select('subjects(name)')
+    .eq('level_id', levelId);
+  const subjects = (levelSubjects || []).map((r) => r.subjects?.name).filter(Boolean);
+  const { count: teachersCount } = await supabase
+    .from('teacher_subjects')
+    .select('teacher_id', { count: 'exact', head: true })
+    .eq('level_id', levelId);
+
+  return {
+    level: { id: level.id, name: level.name, cycle: cycleKeyOf(level) },
+    summary: {
+      total: students.length,
+      paid,
+      late,
+      watch,
+      no_subscription: noSub,
+    },
+    subjects,
+    teachers_count: teachersCount || 0,
+    students,
+    payment_lists: tracking?.payment_lists,
+    not_enrolled: tracking?.not_enrolled || [],
+  };
+}
+
+async function buildSecretaryPaymentsOverview(month) {
+  const m = String(month || new Date().toISOString().slice(0, 7)).slice(0, 7);
+  const { data: levels, error } = await supabase.from('levels').select('*').eq('is_active', 1);
+  if (error) errFrom(error);
+  const cycles = { lycee: [], college: [], primaire: [], independant: [] };
+  const summary = {
+    students_total: 0,
+    students_paid: 0,
+    students_unpaid: 0,
+    students_late: 0,
+    expected_total: 0,
+    collected_total: 0,
+    remaining_total: 0,
+    collection_rate: 0,
+  };
+
+  for (const level of levels || []) {
+    const ctx = await rpc('gsm_class_tracking_context', { p_level_id: level.id, p_month: m });
+    const tracking = runClassTracking(ctx);
+    if (!tracking) continue;
+    const total = tracking.summary.total ?? 0;
+    if (total === 0 && cycleKeyOf(level) !== 'independant') continue;
+
+    const expected = roundMoney(
+      (tracking.students || [])
+        .filter((s) => !s.not_enrolled)
+        .reduce((acc, st) => acc + roundMoney(st.expected_this_month), 0)
+    );
+    const collected = roundMoney(
+      (tracking.students || []).reduce((acc, st) => acc + roundMoney(st.paid_this_month), 0)
+    );
+    const remaining = roundMoney(tracking.summary.remaining_to_collect);
+    const row = {
+      level_id: level.id,
+      level_name: level.name,
+      cycle: cycleKeyOf(level),
+      total_students: total,
+      paid_students: tracking.summary.paid ?? 0,
+      late_students: tracking.summary.late ?? 0,
+      unpaid_students: tracking.summary.unpaid ?? 0,
+      expected_total: expected,
+      collected_total: collected,
+      remaining_total: remaining,
+    };
+    const key = row.cycle;
+    if (cycles[key]) cycles[key].push(row);
+    summary.students_total += row.total_students;
+    summary.students_paid += row.paid_students;
+    summary.students_unpaid += row.unpaid_students;
+    summary.students_late += row.late_students;
+    summary.expected_total += expected;
+    summary.collected_total += collected;
+    summary.remaining_total += remaining;
+  }
+
+  summary.expected_total = roundMoney(summary.expected_total);
+  summary.collected_total = roundMoney(summary.collected_total);
+  summary.remaining_total = roundMoney(summary.remaining_total);
+  summary.collection_rate = summary.expected_total
+    ? Math.round((summary.collected_total / summary.expected_total) * 100)
+    : 0;
+
+  return { month: m, summary, cycles };
+}
+
+/** Vue cycles / niveaux attendue par les pages Élèves admin + secrétaire. */
+async function buildStudentsOverviewPayload() {
+  const { data: levels, error: levErr } = await supabase.from('levels').select('*').eq('is_active', 1);
+  if (levErr) errFrom(levErr);
+  const { data: students, error: stuErr } = await supabase
+    .from('students')
+    .select('id, level_id, status, enrollment_date, created_at')
+    .eq('status', 'active');
+  if (stuErr) errFrom(stuErr);
+  const today = new Date().toISOString().slice(0, 10);
+  const monthStart = `${today.slice(0, 7)}-01`;
+  const countMap = {};
+  for (const s of students || []) {
+    const lid = Number(s.level_id);
+    if (!countMap[lid]) countMap[lid] = { student_count: 0 };
+    countMap[lid].student_count += 1;
+  }
+  const cycleOrder = ['lycee', 'college', 'primaire', 'independant'];
+  const cycleLabels = {
+    primaire: 'Primaire',
+    college: 'Collège',
+    lycee: 'Lycée',
+    independant: 'Cours indépendants',
+  };
+  const cycles = cycleOrder
+    .map((cycleId) => {
+      const cycleLevels = (levels || [])
+        .filter((l) => (l.cycle === 'independant' || l.name === 'Communication' ? 'independant' : l.cycle) === cycleId)
+        .map((lev) => ({
+          id: lev.id,
+          name: lev.name,
+          cycle: lev.cycle,
+          student_count: countMap[lev.id]?.student_count || 0,
+          overdue_count: 0,
+        }));
+      return {
+        id: cycleId,
+        label: cycleLabels[cycleId],
+        student_count: cycleLevels.reduce((sum, l) => sum + l.student_count, 0),
+        level_count: cycleLevels.length,
+        levels: cycleLevels,
+      };
+    })
+    .filter((c) => c.level_count > 0);
+  const enrolledThisMonth = (students || []).filter((s) => {
+    const d = String(s.enrollment_date || s.created_at || '').slice(0, 10);
+    return d >= monthStart;
+  }).length;
+  return {
+    total_active: (students || []).length,
+    enrolled_this_month: enrolledThisMonth,
+    overdue_count: 0,
+    active_classes: (levels || []).filter((l) => (countMap[l.id]?.student_count || 0) > 0).length,
+    cycles,
+  };
+}
+
+/** Fiche prof : mêmes lignes que la vue matière (encaissé + part), jamais un total sans détail. */
+async function teacherMonthPack(teacherId, month, fin) {
+  const { data: levelSubjectRows, error } = await supabase
+    .from('level_subjects')
+    .select('level_id, subject_id, subjects(name)')
+    .limit(500);
+  if (error) errFrom(error);
+  const names = Object.fromEntries((fin.subjects || []).map((s) => [Number(s.id), s.name]));
+  const levels = fin.levels || [];
+  const levelIds = [
+    ...new Set(
+      (fin.teacher_subjects || [])
+        .filter((a) => Number(a.teacher_id) === Number(teacherId))
+        .map((a) => Number(a.level_id))
+    ),
+  ];
+  const byLevelSubject = new Map();
+  for (const levelId of levelIds) {
+    const levelSubjects = (levelSubjectRows || [])
+      .filter((ls) => Number(ls.level_id) === levelId)
+      .map((ls) => ({
+        subject_id: Number(ls.subject_id || ls.subjects?.id),
+        subject_name: ls.subjects?.name || names[Number(ls.subject_id)] || `Matière ${ls.subject_id}`,
+      }));
+    const breakdown = buildLevelSubjectBreakdown({ levelId, month, fin, levelSubjects });
+    for (const subject of breakdown.subjects) {
+      if (Number(subject.teacher_id) !== Number(teacherId)) continue;
+      byLevelSubject.set(`${levelId}:${subject.subject_id}`, subject);
+    }
+  }
+  const studentsById = Object.fromEntries((fin.students || []).map((s) => [Number(s.id), s]));
+  const assignments = [];
+  const rows = [];
+  const studentIds = new Set();
+  for (const [key, subject] of byLevelSubject) {
+    const levelId = Number(key.split(':')[0]);
+    const level = levels.find((l) => Number(l.id) === levelId);
+    assignments.push({
+      level_id: levelId,
+      subject_id: subject.subject_id,
+      level_name: level?.name || '—',
+      subject_name: subject.subject_name,
+      remuneration_label: subject.remuneration_label,
+      percentage: subject.teacher_percentage,
+      student_count: subject.enrolled_count,
+      paid_student_count: subject.paid_count,
+      collected: subject.collected_amount,
+      teacher_share: subject.teacher_share,
+    });
+    for (const st of subject.students || []) {
+      const stu = studentsById[Number(st.student_id)] || {};
+      studentIds.add(Number(st.student_id));
+      rows.push({
+        student_id: st.student_id,
+        full_name: st.full_name,
+        student_phone: stu.student_phone || null,
+        parent_phone: stu.parent_phone || null,
+        level_id: levelId,
+        level_name: level?.name || '—',
+        cycle: level?.cycle || null,
+        subject_id: subject.subject_id,
+        subject_name: subject.subject_name,
+        paid_amount: st.paid_amount,
+        teacher_share: st.teacher_share,
+        remaining_amount: st.amount_due,
+        due_date: st.due_date,
+        payment_status: st.bucket === 'paid' ? (st.amount_due > 0.02 ? 'partiel' : 'paye') : 'non_paye',
+        status: stu.status || 'active',
+      });
+    }
+  }
+  return {
+    assignments,
+    rows,
+    studentIds,
+    collected: roundMoney(assignments.reduce((s, a) => s + Number(a.collected || 0), 0)),
+    teacher_share: roundMoney(assignments.reduce((s, a) => s + Number(a.teacher_share || 0), 0)),
+  };
+}
+
 export async function supabaseApi(path, options = {}) {
   if (!supabase) throw new Error('Supabase non configuré');
   const method = (options.method || 'GET').toUpperCase();
@@ -152,44 +915,134 @@ export async function supabaseApi(path, options = {}) {
   }
 
   // —— Dashboard ——
-  if (pathname === '/dashboard') return rpc('gsm_dashboard');
+  if (pathname === '/dashboard') {
+    const dash = await rpc('gsm_dashboard');
+    const today = new Date().toISOString().slice(0, 10);
+    const month = today.slice(0, 7);
+    const { count: enrolledThisMonth } = await supabase
+      .from('students')
+      .select('id', { count: 'exact', head: true })
+      .eq('status', 'active')
+      .gte('enrollment_date', `${month}-01`);
+    const { data: levels } = await supabase.from('levels').select('id, name').eq('is_active', 1);
+    const { data: activeStudentsRows } = await supabase.from('students').select('level_id').eq('status', 'active');
+    const byLevelStudents = (levels || []).map((l) => ({
+      level_name: l.name,
+      count: (activeStudentsRows || []).filter((s) => Number(s.level_id) === Number(l.id)).length,
+    }));
+    const activeStudents = dash.activeStudents ?? (activeStudentsRows || []).length;
+    const amountToday = dash.amountToday ?? 0;
+    const paymentsTodayCount = dash.paymentsToday ?? 0;
+    const role = (await meRole()).role;
+    let monthCollected = amountToday;
+    let teacherShareMonth = 0;
+    let schoolShareMonth = 0;
+    let payrollStats = { active_teachers: 0, total_to_pay: 0, teachers_paid: 0 };
+    if (role === 'ADMIN') {
+      const fin = await adminFinance(month);
+      const payroll = getTeacherPaymentSummary(month, payrollCtxFromFinance(fin));
+      const subsById = indexBy(fin.subscriptions || [], 'id');
+      const studentsById = indexBy(fin.students || [], 'id');
+      monthCollected = roundMoney(
+        (fin.payments || []).reduce((s, p) => {
+          const sub = subsById[p.subscription_id];
+          if (!sub || (sub.status && sub.status !== 'active')) return s;
+          const stu = studentsById[sub.student_id];
+          if (stu && stu.status && stu.status !== 'active') return s;
+          return s + Number(p.amount || 0);
+        }, 0)
+      );
+      teacherShareMonth = roundMoney(
+        (payroll.rows || []).reduce((s, r) => s + Number(r.teacher_share || 0), 0)
+      );
+      schoolShareMonth = roundMoney(Math.max(0, monthCollected - teacherShareMonth));
+      payrollStats = payroll.stats || payrollStats;
+    }
+    const followUp = await loadFollowUp().catch(() => null);
+    return {
+      ...dash,
+      role,
+      activeStudents,
+      paymentsToday: amountToday,
+      paymentsTodayAmount: amountToday,
+      paymentsTodayCount,
+      monthCollected: monthCollected || amountToday,
+      enrolledThisMonth: enrolledThisMonth ?? 0,
+      departedThisMonth: 0,
+      remainingToCollect: 0,
+      lateCount: followUp?.counts.late ?? dash.overdue ?? 0,
+      dueTodayCount: followUp?.counts.today ?? dash.dueToday ?? 0,
+      estimatedSchoolShareMonth: schoolShareMonth,
+      estimatedTeacherShareMonth: teacherShareMonth,
+      teacherPayroll: payrollStats,
+      dailyCollections: [],
+      byLevelStudents,
+    };
+  }
   if (pathname === '/dashboard/by-level') {
     const user = await meRole();
     if (user.role !== 'ADMIN') errFrom({ message: 'Réservé aux administrateurs', code: '42501' });
     const fin = await adminFinance(query.month);
     const levels = fin.levels || [];
     const students = (fin.students || []).filter((s) => s.status === 'active');
-    return levels.map((l) => ({
-      ...l,
-      student_count: students.filter((s) => Number(s.level_id) === Number(l.id)).length,
-    }));
+    const payments = fin.payments || [];
+    const byLevel = levels.map((l) => {
+      const ids = new Set(students.filter((s) => Number(s.level_id) === Number(l.id)).map((s) => s.id));
+      const total = payments.filter((p) => ids.has(p.student_id)).reduce((a, p) => a + Number(p.amount || 0), 0);
+      return {
+        level_name: l.name,
+        total,
+        student_count: ids.size,
+      };
+    });
+    return { byLevel };
   }
   if (pathname === '/dashboard/late-students') {
-    const list = await rpc('gsm_call_list');
-    return { students: list || [] };
+    const follow = await loadFollowUp();
+    return { students: follow.claim };
   }
   if (pathname === '/dashboard/student-evolution') {
+    const range = query.range || '6m';
+    const months = range === 'year' || range === '12m' ? 12 : range === 'quarter' ? 3 : range === 'month' ? 1 : 6;
     const { data, error } = await supabase
       .from('students')
-      .select('id, created_at, enrollment_date, status')
+      .select('id, created_at, enrollment_date, status, cycle')
       .order('id');
     if (error) errFrom(error);
-    return { range: query.range || '12m', points: data || [] };
+    let rows = data || [];
+    if (query.cycle) rows = rows.filter((s) => s.cycle === query.cycle);
+    const points = [];
+    const now = new Date();
+    for (let i = months - 1; i >= 0; i -= 1) {
+      const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+      const period = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+      const count = rows.filter((s) => {
+        const start = String(s.enrollment_date || s.created_at || '').slice(0, 7);
+        return start && start <= period && s.status === 'active';
+      }).length;
+      points.push({ period, count });
+    }
+    const delta = points.length >= 2 ? points[points.length - 1].count - points[points.length - 2].count : 0;
+    const prev = points.length >= 2 ? points[points.length - 2].count : 0;
+    const delta_pct = prev ? Math.round((delta / prev) * 100) : 0;
+    return { range, points, delta, delta_pct };
   }
 
   // —— Alerts ——
   if (pathname === '/alerts/count') {
-    const list = await rpc('gsm_call_list');
-    return { count: Array.isArray(list) ? list.length : 0 };
+    const follow = await loadFollowUp();
+    return { count: follow.counts.late };
   }
   if (pathname === '/alerts') {
-    const list = await rpc('gsm_call_list');
-    const items = Array.isArray(list) ? list : [];
+    const follow = await loadFollowUp();
     if (query.status === 'due_today') {
-      const today = new Date().toISOString().slice(0, 10);
-      return { items: items.filter((x) => x.due_date === today) };
+      return { items: follow.today, alerts: follow.today, counts: follow.counts };
     }
-    return { items, overdue: items };
+    if (query.status === 'overdue') {
+      return { items: follow.claim, alerts: follow.claim, overdue: follow.claim, counts: follow.counts };
+    }
+    const alerts = [...follow.claim, ...follow.today, ...follow.upcoming];
+    return { items: alerts, alerts, overdue: follow.claim, counts: follow.counts };
   }
 
   // —— Catalog ——
@@ -234,15 +1087,39 @@ export async function supabaseApi(path, options = {}) {
       p_override_amount: query.override_amount != null && query.override_amount !== '' ? Number(query.override_amount) : null,
     });
   }
-  if (pathname === '/enrollment/pack-prices' || pathname === '/enrollment/suggest-pack') {
+  if (pathname === '/enrollment/pack-prices') {
+    const { data, error } = await supabase.from('settings').select('key, value').like('key', 'pricing.pack%');
+    if (error) errFrom(error);
+    const packs = {};
+    for (const r of data || []) packs[String(r.key).replace(/^pricing\./, '')] = Number(r.value);
+    return { packs };
+  }
+  if (pathname === '/enrollment/suggest-pack') {
     const { data: packs, error } = await supabase.from('pricing_packs').select('*').eq('is_active', 1);
     if (error) errFrom(error);
-    return { packs: packs || [], suggested: packs?.[0] || null };
+    const count = String(query.subject_ids || '')
+      .split(',')
+      .map(Number)
+      .filter(Boolean).length;
+    const packKey = count >= 3 ? 'pack3' : count === 2 ? 'pack2' : count === 1 ? 'pack1' : null;
+    const { data: settings } = await supabase.from('settings').select('key, value').like('key', 'pricing.pack%');
+    const priceMap = {};
+    for (const r of settings || []) priceMap[String(r.key).replace(/^pricing\./, '')] = Number(r.value);
+    return {
+      suggested_price: packKey ? priceMap[packKey] ?? null : null,
+      pack: packs?.[0] || null,
+    };
   }
 
   // —— Students ——
   if (pathname === '/students/enrollment' && method === 'POST') {
-    return rpc('gsm_enroll_student', { payload: body });
+    const payload = {
+      ...body,
+      total_price: body.total_price ?? body.monthly_price,
+      enrollment_date: body.enrollment_date || body.start_date,
+      collect_payment: body.collect_payment !== false,
+    };
+    return rpc('gsm_enroll_student', { payload });
   }
   if (pathname === '/students/check-phone') {
     const phone = String(query.phone || '').replace(/\D/g, '');
@@ -252,31 +1129,105 @@ export async function supabaseApi(path, options = {}) {
     const hit = (data || []).find((s) => String(s.student_phone || '').replace(/\D/g, '').endsWith(phone.slice(-9)));
     return hit ? { exists: true, student: hit } : { exists: false };
   }
-  if (pathname === '/students/stats') return rpc('gsm_dashboard');
+  if (pathname === '/students/stats') {
+    const dash = await rpc('gsm_dashboard');
+    const today = new Date().toISOString().slice(0, 10);
+    const month = today.slice(0, 7);
+    const { count: enrolledMonth } = await supabase
+      .from('students')
+      .select('id', { count: 'exact', head: true })
+      .gte('enrollment_date', `${month}-01`)
+      .lte('enrollment_date', today);
+    return {
+      active_students: dash.activeStudents ?? 0,
+      enrolled_this_month: enrolledMonth ?? 0,
+      overdue_subscriptions: dash.overdue ?? 0,
+      payments_today_total: dash.amountToday ?? 0,
+      payments_today_count: dash.paymentsToday ?? 0,
+      due_today: dash.dueToday ?? 0,
+    };
+  }
   if (pathname === '/students/overview') {
     const user = await meRole();
     if (user.role !== 'ADMIN') errFrom({ message: 'Réservé aux administrateurs', code: '42501' });
-    const { data: levels } = await supabase.from('levels').select('*').eq('is_active', 1);
-    const { data: students } = await supabase.from('students').select('id, level_id, status').eq('status', 'active');
-    return {
-      levels: (levels || []).map((l) => ({
-        ...l,
-        count: (students || []).filter((s) => Number(s.level_id) === Number(l.id)).length,
-      })),
-    };
+    return buildStudentsOverviewPayload();
   }
   if (pathname.startsWith('/students/level/')) {
     const levelId = Number(parts[2]);
-    const ctx = await rpc('gsm_class_tracking_context', { p_level_id: levelId, p_month: query.month || null });
-    return runClassTracking(ctx, query.subject_id ? Number(query.subject_id) : null);
+    const detail = await buildAdminLevelDetail(levelId, query.month || null);
+    if (!detail) errFrom({ message: 'Classe introuvable' });
+    return detail;
   }
   if (pathname === '/students' && method === 'GET') {
-    let q = supabase.from('students').select('*').order('full_name');
-    if (query.q) q = q.ilike('full_name', `%${query.q}%`);
+    let q = supabase
+      .from('students')
+      .select('*, levels(name)')
+      .order('created_at', { ascending: false });
+    if (query.q) q = q.or(`full_name.ilike.%${query.q}%,student_phone.ilike.%${query.q}%,parent_phone.ilike.%${query.q}%`);
+    if (query.level_id) q = q.eq('level_id', Number(query.level_id));
     if (query.status) q = q.eq('status', query.status);
+    else q = q.neq('status', 'archive');
     const { data, error } = await q;
     if (error) errFrom(error);
-    return data;
+    const studentsRaw = data || [];
+    const ids = studentsRaw.map((s) => s.id);
+    const bySub = {};
+    const bySubjects = {};
+    const byLastPay = {};
+    if (ids.length) {
+      const { data: subs } = await supabase
+        .from('subscriptions')
+        .select('id, student_id, total_price, due_date, payment_status, status')
+        .in('student_id', ids)
+        .eq('status', 'active');
+      const subIds = [];
+      for (const s of subs || []) {
+        bySub[s.student_id] = s;
+        subIds.push(s.id);
+      }
+      if (subIds.length) {
+        const { data: ss } = await supabase
+          .from('subscription_subjects')
+          .select('subscription_id, subjects(name)')
+          .in('subscription_id', subIds);
+        for (const row of ss || []) {
+          const sid = (subs || []).find((x) => x.id === row.subscription_id)?.student_id;
+          if (!sid) continue;
+          if (!bySubjects[sid]) bySubjects[sid] = [];
+          if (row.subjects?.name) bySubjects[sid].push(row.subjects.name);
+        }
+      }
+      const { data: pays } = await supabase
+        .from('payments')
+        .select('student_id, payment_date')
+        .in('student_id', ids)
+        .order('payment_date', { ascending: false });
+      for (const p of pays || []) {
+        if (!byLastPay[p.student_id]) byLastPay[p.student_id] = p.payment_date;
+      }
+    }
+    let students = studentsRaw.map((s) => {
+      const sub = bySub[s.id];
+      return {
+        ...s,
+        level_name: s.levels?.name || null,
+        subject_names: (bySubjects[s.id] || []).join(', '),
+        subscription_total: sub?.total_price ?? null,
+        subscription_due: sub?.due_date ?? null,
+        subscription_payment_status: sub?.payment_status ?? null,
+        last_payment_date: byLastPay[s.id] || null,
+      };
+    });
+    if (query.payment_status) {
+      students = students.filter((st) => {
+        const ps = st.subscription_payment_status || 'non_paye';
+        if (query.payment_status === 'paye') return ps === 'paye';
+        if (query.payment_status === 'partiel') return ps === 'partiel';
+        if (query.payment_status === 'non_paye' || query.payment_status === 'impaye') return ps !== 'paye';
+        return true;
+      });
+    }
+    return { students };
   }
   if (pathname === '/students' && method === 'POST') {
     const { data: lev } = await supabase.from('levels').select('cycle').eq('id', body.level_id).single();
@@ -299,25 +1250,74 @@ export async function supabaseApi(path, options = {}) {
   if (parts[0] === 'students' && /^\d+$/.test(parts[1] || '')) {
     const id = Number(parts[1]);
     if (parts[2] === 'detail-full' && method === 'GET') {
-      const { data: student, error } = await supabase.from('students').select('*').eq('id', id).single();
+      // Colonne-level grants: jamais select('*') sur subscriptions (discount masqué).
+      const SUB_COLS =
+        'id, student_id, level_id, total_price, paid_amount, remaining_amount, start_date, due_date, status, payment_status, payment_method, notes, created_by, created_at, billing_rule, first_payment_override, billing_period_start, levels(name)';
+      const { data: studentRow, error } = await supabase
+        .from('students')
+        .select('*, levels(name)')
+        .eq('id', id)
+        .single();
       if (error) errFrom(error);
-      const { data: subs } = await supabase.from('subscriptions').select('*').eq('student_id', id);
-      const { data: pays } = await supabase.from('payments').select('*').eq('student_id', id).order('payment_date', { ascending: false });
+      const student = {
+        ...studentRow,
+        level_name: studentRow.levels?.name || studentRow.level_name || null,
+        levels: undefined,
+      };
+      const { data: subs, error: subErr } = await supabase
+        .from('subscriptions')
+        .select(SUB_COLS)
+        .eq('student_id', id)
+        .order('created_at', { ascending: false });
+      if (subErr) errFrom(subErr);
       const user = await meRole();
-      let lines = [];
+      const enriched = [];
       for (const sub of subs || []) {
+        let lines = [];
         if (user.role === 'ADMIN') {
-          const full = await rpc('gsm_subscription_subjects_admin', { p_subscription_id: sub.id });
-          lines = lines.concat(full || []);
+          lines = (await rpc('gsm_subscription_subjects_admin', { p_subscription_id: sub.id })) || [];
         } else {
-          const { data } = await supabase
+          const { data, error: ssErr } = await supabase
             .from('subscription_subjects')
-            .select('id, subscription_id, subject_id, teacher_id, subject_amount')
+            .select('id, subscription_id, subject_id, teacher_id, subject_amount, subjects(name), teachers(full_name)')
             .eq('subscription_id', sub.id);
-          lines = lines.concat(data || []);
+          if (ssErr) errFrom(ssErr);
+          lines = (data || []).map((row) => ({
+            ...row,
+            subject_name: row.subjects?.name || row.subject_name || null,
+            teacher_name: row.teachers?.full_name || row.teacher_name || null,
+            subjects: undefined,
+            teachers: undefined,
+          }));
         }
+        const { data: pays } = await supabase
+          .from('payments')
+          .select('*, receipts(receipt_number)')
+          .eq('subscription_id', sub.id)
+          .order('payment_date', { ascending: false });
+        const payments = (pays || []).map((p) => ({
+          ...p,
+          receipt_number: Array.isArray(p.receipts)
+            ? p.receipts[0]?.receipt_number
+            : p.receipts?.receipt_number || p.receipt_number || null,
+          receipts: undefined,
+        }));
+        enriched.push({
+          ...sub,
+          level_name: sub.levels?.name || null,
+          levels: undefined,
+          subject_lines: lines,
+          payments,
+        });
       }
-      return { ...student, subscriptions: subs || [], payments: pays || [], subjects: lines };
+      let subjectAnalysis;
+      let retargeting;
+      if (user.role === 'ADMIN') {
+        // optionnel : pas de RPC d’analyse côté client pour l’instant
+        subjectAnalysis = undefined;
+        retargeting = undefined;
+      }
+      return { student, subscriptions: enriched, subjectAnalysis, retargeting };
     }
     if (parts[2] === 'stop-continuing' && method === 'POST') {
       const { data: u } = await supabase.auth.getUser();
@@ -370,12 +1370,59 @@ export async function supabaseApi(path, options = {}) {
       return data;
     }
     if (method === 'DELETE') {
-      errFrom({ message: 'Suppression définitive interdite. Utilisez le statut « archivé ».' });
+      const { error: payErr } = await supabase.from('payments').delete().eq('student_id', id);
+      if (payErr) errFrom(payErr);
+      const { error: subErr } = await supabase.from('subscriptions').delete().eq('student_id', id);
+      if (subErr && subErr.code !== '42501') errFrom(subErr);
+      const { error } = await supabase.from('students').delete().eq('id', id);
+      if (error) {
+        const { error: archErr } = await supabase.from('students').update({ status: 'archive' }).eq('id', id);
+        if (archErr) errFrom(error);
+        await supabase.from('subscriptions').update({ status: 'cancelled' }).eq('student_id', id).eq('status', 'active');
+        return { ok: true, archived: true };
+      }
+      return { ok: true };
     }
   }
 
   // —— Payments ——
-  if (pathname === '/payments' && method === 'POST') return rpc('gsm_record_payment', { payload: body });
+  if (pathname === '/payments' && method === 'POST') {
+    if (body.student_id && Object.prototype.hasOwnProperty.call(body, 'student_phone')) {
+      const phone = String(body.student_phone || '').trim();
+      const { error } = await supabase
+        .from('students')
+        .update({ student_phone: phone || null })
+        .eq('id', Number(body.student_id));
+      if (error) errFrom(error);
+    }
+    if (body.subscription_id && body.monthly_price != null && body.monthly_price !== '') {
+      const monthly = roundMoney(body.monthly_price);
+      if (!(monthly > 0)) errFrom({ message: 'Prix invalide' });
+      const { data: lines, error } = await supabase
+        .from('subscription_subjects')
+        .select('subject_id')
+        .eq('subscription_id', Number(body.subscription_id));
+      if (error) errFrom(error);
+      const ids = [...new Set((lines || []).map((line) => Number(line.subject_id)).filter(Boolean))];
+      if (ids.length) await replaceSubscriptionSubjects(Number(body.subscription_id), ids, monthly);
+      else {
+        const { error: upErr } = await supabase
+          .from('subscriptions')
+          .update({ total_price: monthly })
+          .eq('id', Number(body.subscription_id));
+        if (upErr) errFrom(upErr);
+      }
+    }
+    return rpc('gsm_record_payment', {
+      payload: {
+        subscription_id: body.subscription_id,
+        amount: body.amount,
+        payment_method: body.payment_method || 'especes',
+        payment_date: body.payment_date,
+        next_due_date: body.next_due_date,
+      },
+    });
+  }
   if (pathname === '/payments/bulk' && method === 'POST') {
     const results = [];
     for (const item of body.payments || body.items || []) {
@@ -426,7 +1473,21 @@ export async function supabaseApi(path, options = {}) {
       return { ...sub, subjects: subjects || [] };
     }
     if (method === 'PATCH') {
-      const { data, error } = await supabase.from('subscriptions').update(body).eq('id', sid).select().single();
+      const subjectIds = body?.subject_ids;
+      const rest = { ...(body || {}) };
+      delete rest.subject_ids;
+      if (Array.isArray(subjectIds)) {
+        await replaceSubscriptionSubjects(sid, subjectIds, rest.total_price);
+        delete rest.total_price;
+      }
+      const fields = Object.keys(rest).filter((k) => rest[k] !== undefined);
+      if (!fields.length) return { ok: true };
+      const { data, error } = await supabase
+        .from('subscriptions')
+        .update(rest)
+        .eq('id', sid)
+        .select('id, student_id, level_id, total_price, paid_amount, remaining_amount, start_date, due_date, status, payment_status')
+        .single();
       if (error) errFrom(error);
       return data;
     }
@@ -434,29 +1495,25 @@ export async function supabaseApi(path, options = {}) {
 
   // —— Secretary ——
   if (pathname === '/secretary/students-overview') {
-    const { data, error } = await supabase
-      .from('students')
-      .select('id, full_name, level_id, status, cycle')
-      .eq('status', 'active');
-    if (error) errFrom(error);
-    return { students: data || [], total: (data || []).length };
+    return buildStudentsOverviewPayload();
   }
   if (pathname.startsWith('/secretary/levels/')) {
     const levelId = Number(parts[2]);
-    const ctx = await rpc('gsm_class_tracking_context', { p_level_id: levelId, p_month: query.month || null });
-    return runClassTracking(ctx, query.subject_id ? Number(query.subject_id) : null);
+    const detail = await buildSecretaryLevelPayload(
+      levelId,
+      query.month || null,
+      query.subject_id ? Number(query.subject_id) : null
+    );
+    if (!detail) errFrom({ message: 'Classe introuvable' });
+    return detail;
   }
   if (pathname === '/secretary/payments-overview') {
-    const month = query.month || new Date().toISOString().slice(0, 7);
-    const { data: pays } = await supabase
-      .from('payments')
-      .select('*')
-      .gte('payment_date', `${month}-01`)
-      .lte('payment_date', `${month}-31`);
-    const total = (pays || []).reduce((s, p) => s + Number(p.amount || 0), 0);
-    return { month, payments: pays || [], total, count: (pays || []).length };
+    return buildSecretaryPaymentsOverview(query.month || new Date().toISOString().slice(0, 7));
   }
-  if (pathname === '/secretary/call-list' && method === 'GET') return rpc('gsm_call_list');
+  if (pathname === '/secretary/call-list' && method === 'GET') {
+    const follow = await loadFollowUp();
+    return { today: follow.todayDate, count: follow.claim.length, students: follow.claim };
+  }
   if (pathname === '/secretary/call-list' && method === 'POST') {
     const { data: u } = await supabase.auth.getUser();
     const { data, error } = await supabase
@@ -565,32 +1622,41 @@ export async function supabaseApi(path, options = {}) {
       const month = query.month || new Date().toISOString().slice(0, 7);
       const { period_start, period_end } = monthToPeriod(month);
       const fin = await adminFinance(month);
-      const teachers = fin.teachers || [];
-      const teacher = teachers.find((t) => Number(t.id) === tid);
+      const teacher = (fin.teachers || []).find((t) => Number(t.id) === tid);
       if (!teacher) errFrom({ message: 'Professeur introuvable' });
-      const ctx = payrollCtxFromFinance(fin);
-      const syn = teacherPayrollSynthesis(period_start, period_end, { teacher_id: tid }, ctx);
-      const assigns = (fin.teacher_subjects || []).filter((a) => Number(a.teacher_id) === tid);
+      const pack = await teacherMonthPack(tid, month, fin);
+      const paidOut = (fin.teacher_payments || [])
+        .filter((tp) => Number(tp.teacher_id) === tid)
+        .reduce((s, tp) => s + Number(tp.amount || 0), 0);
+      const balance = roundMoney(pack.teacher_share - paidOut);
+      const status = pack.teacher_share <= 0.02 || balance <= 0.02 ? 'paye' : paidOut > 0.02 ? 'partiel' : 'non_paye';
       return {
         teacher,
         period_start,
         period_end,
-        assignments: assigns,
+        assignments: pack.assignments,
+        students: { total_distinct: pack.studentIds.size },
         finances: {
-          teacher_share: syn.reduce((s, r) => s + r.salary_calculated, 0),
-          collected: syn.reduce((s, r) => s + r.total_subject_amount, 0),
+          collected: pack.collected,
+          teacher_share: pack.teacher_share,
+          paid: roundMoney(paidOut),
+          balance,
+          status,
         },
-        synthesis: syn,
+        payment_history: [],
+        synthesis: pack.rows,
       };
     }
     if (parts[2] === 'students' || parts[2] === 'students.xlsx') {
-      const fin = await adminFinance(query.month);
-      const ss = (fin.subscription_subjects || []).filter((x) => Number(x.teacher_id) === tid);
-      const subIds = new Set(ss.map((x) => Number(x.subscription_id)));
-      const stuIds = new Set(
-        (fin.subscriptions || []).filter((s) => subIds.has(Number(s.id)) && s.status === 'active').map((s) => Number(s.student_id))
-      );
-      const students = (fin.students || []).filter((s) => stuIds.has(Number(s.id)));
+      const month = query.month || new Date().toISOString().slice(0, 7);
+      const fin = await adminFinance(month);
+      const teacher = (fin.teachers || []).find((t) => Number(t.id) === tid);
+      const pack = await teacherMonthPack(tid, month, fin);
+      let students = pack.rows;
+      if (query.pay_status === 'paye') students = students.filter((r) => r.payment_status === 'paye');
+      else if (query.pay_status === 'non_paye') students = students.filter((r) => r.payment_status !== 'paye');
+      else if (query.pay_status === 'partiel') students = students.filter((r) => r.payment_status === 'partiel');
+      students = [...students].sort((a, b) => String(a.full_name).localeCompare(String(b.full_name), 'fr'));
       if (parts[2] === 'students.xlsx') {
         await downloadJsonSheet(
           `gsm-profs-${tid}-eleves.xlsx`,
@@ -604,7 +1670,21 @@ export async function supabaseApi(path, options = {}) {
         );
         return { ok: true, downloaded: true };
       }
-      return students;
+      const paid = students.filter((r) => r.payment_status === 'paye');
+      const unpaid = students.filter((r) => r.payment_status !== 'paye');
+      return {
+        teacher: teacher ? { id: teacher.id, full_name: teacher.full_name } : { id: tid },
+        month,
+        students,
+        paid,
+        unpaid,
+        summary: {
+          total: students.length,
+          paid: paid.length,
+          unpaid: unpaid.length,
+          partial: students.filter((r) => r.payment_status === 'partiel').length,
+        },
+      };
     }
     if (parts[2] === 'assignments' && method === 'PUT') {
       await supabase.from('teacher_subjects').delete().eq('teacher_id', tid);
@@ -687,34 +1767,97 @@ export async function supabaseApi(path, options = {}) {
       const tracking = runClassTracking(ctx, query.subject_id ? Number(query.subject_id) : null);
       const fin = await adminFinance(month);
       const { period_start, period_end } = monthToPeriod(month);
-      const payrollRows = teacherPayrollSynthesis(period_start, period_end, { level_id: levelId }, payrollCtxFromFinance(fin));
+      const payrollCtx = payrollCtxFromFinance(fin);
+      const payrollRows = teacherPayrollSynthesis(period_start, period_end, { level_id: levelId }, payrollCtx);
+      const level = (fin.levels || []).find((l) => Number(l.id) === levelId) || tracking.level;
+      const { data: levelSubjectRows, error: lsErr } = await supabase
+        .from('level_subjects')
+        .select('subject_id, subjects(id, name)')
+        .eq('level_id', levelId);
+      if (lsErr) errFrom(lsErr);
+      const names = Object.fromEntries((fin.subjects || []).map((s) => [Number(s.id), s.name]));
+      const breakdown = buildLevelSubjectBreakdown({
+        levelId,
+        month,
+        fin,
+        tracking,
+        levelSubjects: (levelSubjectRows || []).map((ls) => ({
+          subject_id: Number(ls.subject_id || ls.subjects?.id),
+          subject_name: ls.subjects?.name || names[Number(ls.subject_id)] || `Matière ${ls.subject_id}`,
+        })),
+      });
+      const subjects = breakdown.subjects;
+      const collected_total = roundMoney(
+        (tracking.students || []).reduce((s, x) => s + Number(x.paid_this_month || 0), 0)
+      );
+      const expected_total = roundMoney(
+        (tracking.students || []).reduce((s, x) => s + Number(x.expected_this_month || 0), 0)
+      );
+      const teacher_share_total = roundMoney(subjects.reduce((s, x) => s + Number(x.teacher_share || 0), 0));
+      const collection_rate = expected_total > 0.009 ? Math.round((collected_total / expected_total) * 100) : 0;
       return {
-        level: tracking.level,
+        level: { id: levelId, name: level?.name || tracking?.level?.name, cycle: level?.cycle || tracking?.level?.cycle },
         month,
         tracking,
-        summary: tracking.summary,
+        subjects,
+        students: tracking.students || [],
+        payment_lists: tracking.payment_lists,
         teacher_rows: payrollRows,
-        expected_total: (tracking.students || []).reduce((s, x) => s + Number(x.expected_this_month || 0), 0),
-        collected_total: (tracking.students || []).reduce((s, x) => s + Number(x.paid_this_month || 0), 0),
+        expected_total,
+        collected_total,
+        summary: {
+          ...(tracking.summary || {}),
+          total_students: tracking.summary?.total ?? tracking.summary?.total_students ?? (tracking.students || []).length,
+          collected_total,
+          expected_total,
+          remaining_total: roundMoney(tracking.summary?.remaining_to_collect),
+          collection_rate,
+          teacher_share_total,
+          school_share_total: roundMoney(Math.max(0, collected_total - teacher_share_total)),
+          subject_count: subjects.length,
+          teacher_count: new Set(subjects.map((s) => s.teacher_id).filter(Boolean)).size,
+        },
       };
     }
-    if (parts[1] === 'monthly-overview' || parts[1] === 'levels-overview') {
-      const month = query.month || new Date().toISOString().slice(0, 7);
-      const fin = await adminFinance(month);
-      const levels = (fin.levels || []).filter((l) => l.is_active !== 0);
-      const out = [];
-      for (const l of levels) {
-        const ctx = await rpc('gsm_class_tracking_context', { p_level_id: l.id, p_month: month });
-        const tracking = runClassTracking(ctx);
-        out.push({
+    if (parts[1] === 'levels-overview') {
+      const fin = await adminFinance(query.month);
+      const { data: levelSubjects, error: lsErr } = await supabase.from('level_subjects').select('level_id, subject_id');
+      if (lsErr) errFrom(lsErr);
+      const cycles = { lycee: [], college: [], primaire: [], independant: [] };
+      const activeSubsByLevel = {};
+      for (const sub of fin.subscriptions || []) {
+        if (sub.status !== 'active') continue;
+        const lid = Number(sub.level_id);
+        if (!activeSubsByLevel[lid]) activeSubsByLevel[lid] = new Set();
+        activeSubsByLevel[lid].add(Number(sub.student_id));
+      }
+      for (const l of (fin.levels || []).filter((x) => x.is_active !== 0 && x.is_active !== false)) {
+        const subject_count = (levelSubjects || []).filter((ls) => Number(ls.level_id) === Number(l.id)).length;
+        if (!subject_count) continue;
+        const teacher_count = new Set(
+          (fin.teacher_subjects || [])
+            .filter((ts) => Number(ts.level_id) === Number(l.id) && ts.teacher_id != null)
+            .map((ts) => Number(ts.teacher_id))
+        ).size;
+        const enrolledIds = activeSubsByLevel[Number(l.id)] || new Set();
+        const student_count = (fin.students || []).filter(
+          (s) => s.status === 'active' && enrolledIds.has(Number(s.id))
+        ).length;
+        const cycle = displayCycle(l);
+        if (!cycles[cycle]) cycles[cycle] = [];
+        cycles[cycle].push({
           level_id: l.id,
           level_name: l.name,
-          cycle: l.cycle,
-          ...tracking.summary,
-          collected: (tracking.students || []).reduce((s, x) => s + Number(x.paid_this_month || 0), 0),
+          cycle,
+          subject_count,
+          teacher_count,
+          student_count,
         });
       }
-      return { month, levels: out };
+      return { cycles };
+    }
+    if (parts[1] === 'monthly-overview') {
+      return buildSecretaryPaymentsOverview(query.month);
     }
     if (parts[1] === 'assign-teacher' && method === 'POST') {
       await supabase
@@ -784,72 +1927,56 @@ export async function supabaseApi(path, options = {}) {
     if (parts[1] === 'class') {
       const levelId = Number(query.level_id);
       const month = query.month || new Date().toISOString().slice(0, 7);
-      const ctx = await rpc('gsm_class_tracking_context', { p_level_id: levelId, p_month: month });
-      const tracking = runClassTracking(ctx, query.subject_id ? Number(query.subject_id) : null);
+      const pack = await classReportPack(levelId, month);
       const html = buildClassReportHtml({
-        school_name: 'GSM Sidi Moumen',
-        level: tracking.level || { name: 'Classe' },
-        period_label: month,
+        school_name: 'GSM Mohammedia',
+        level: pack.level,
+        period_label: formatMonthLabel(month),
         school_year: month.slice(0, 4),
         generated_at: new Date().toISOString().slice(0, 10),
-        summary: tracking.summary,
-        payment_lists: {
-          paid: tracking.paid,
-          unpaid: tracking.unpaid,
-          overdue_over_month: tracking.overdue_over_month,
-        },
-        subjects: [],
+        summary: pack.summary,
+        payment_lists: pack.payment_lists,
+        not_enrolled: pack.not_enrolled,
+        subjects: pack.subjects,
       });
-      return { __html: html, filename: `GSM_classe_${levelId}_${month}.pdf` };
+      const safeName = String(pack.level?.name || levelId).replace(/[^\wÀ-ÿ]+/g, '_');
+      return { __html: html, filename: `GSM_classe_${safeName}_${month}.pdf` };
     }
     if (parts[1] === 'teacher') {
-      const user = await meRole();
-      if (user.role !== 'ADMIN') errFrom({ message: 'Réservé aux administrateurs', code: '42501' });
       const teacherId = Number(query.teacher_id);
       const month = query.month || new Date().toISOString().slice(0, 7);
-      const { period_start, period_end } = monthToPeriod(month);
-      const fin = await adminFinance(month);
-      const ctx = payrollCtxFromFinance(fin);
-      const rows = teacherPayrollSynthesis(period_start, period_end, { teacher_id: teacherId }, ctx);
-      const teacher = (fin.teachers || []).find((t) => Number(t.id) === teacherId);
-      const totalDue = rows.reduce((s, r) => s + Number(r.salary_calculated || 0), 0);
-      const totalPaid = rows.reduce((s, r) => s + Number(r.paid_out || 0), 0);
+      const levelId = query.level_id ? Number(query.level_id) : null;
+      const subjectId = query.subject_id ? Number(query.subject_id) : null;
+      const pack = await teacherReportPack(teacherId, month, { levelId, subjectId });
       const html = buildTeacherReportHtml({
-        school_name: 'GSM Sidi Moumen',
-        teacher: { full_name: teacher?.full_name || '—', phone: teacher?.phone || '—' },
-        period_label: `${period_start} → ${period_end}`,
+        school_name: 'GSM Mohammedia',
+        teacher: pack.teacher,
+        period_label: formatMonthLabel(month),
         generated_at: new Date().toISOString().slice(0, 10),
-        assignments: rows.map((r) => ({
-          level_name: r.level_name,
-          subject_name: r.subject_name,
-          rate_label: `${Math.round(r.teacher_percentage || 0)} %`,
-          student_count: r.student_count,
-          paid_student_count: r.student_count,
-          unpaid_student_count: 0,
-        })),
-        sections: rows.map((r) => ({
-          level_name: r.level_name,
-          subject_name: r.subject_name,
-          student_count: r.student_count,
-          students: [],
-        })),
-        totals: {
-          total_students: rows.reduce((s, r) => s + r.student_count, 0),
-          paid_students: rows.reduce((s, r) => s + r.student_count, 0),
-          unpaid_students: 0,
-          teacher_due: totalDue,
-          teacher_paid: totalPaid,
-          teacher_balance: totalDue - totalPaid,
-        },
+        scope_label: pack.scope_label,
+        sections: pack.sections,
       });
-      return { __html: html, filename: `GSM_prof_${teacherId}_${month}.pdf` };
+      const safeName = String(pack.teacher.full_name || teacherId).replace(/[^\wÀ-ÿ]+/g, '_');
+      return { __html: html, filename: `GSM_prof_${safeName}_${month}.pdf` };
+    }
+    if (parts[1] === 'center') {
+      const month = query.month || new Date().toISOString().slice(0, 7);
+      const pack = await centerReportPack(month);
+      const html = buildCenterReportHtml({
+        school_name: 'GSM Mohammedia',
+        period_label: formatMonthLabel(month),
+        generated_at: new Date().toISOString().slice(0, 10),
+        summary: pack.summary,
+        classes: pack.classes,
+      });
+      return { __html: html, filename: `GSM_centre_${month}.pdf` };
     }
     if (parts[1] === 'student') {
       const id = Number(query.student_id);
       const detail = await supabaseApi(`/students/${id}/detail-full`, { method: 'GET' });
       const html = buildClassReportHtml({
-        school_name: 'GSM Sidi Moumen',
-        level: { name: detail.full_name || 'Élève' },
+        school_name: 'GSM Mohammedia',
+        level: { name: detail.student?.full_name || detail.full_name || 'Élève' },
         period_label: query.month || new Date().toISOString().slice(0, 7),
         school_year: '',
         generated_at: new Date().toISOString().slice(0, 10),
@@ -988,16 +2115,17 @@ export async function supabaseApi(path, options = {}) {
       return { ok: true, downloaded: true };
     }
     if (parts[1] === 'late') {
-      const list = await rpc('gsm_call_list');
+      const follow = await loadFollowUp();
       await downloadJsonSheet(
         'gsm-retards.xlsx',
         'Retards',
-        (Array.isArray(list) ? list : []).map((s) => ({
+        follow.claim.map((s) => ({
           full_name: s.full_name,
-          student_phone: s.student_phone || s.phone_display,
+          student_phone: s.student_phone || s.phone,
           remaining_amount: s.remaining_amount,
           due_date: s.due_date,
-          payment_status: s.pay_category === 'partial' ? 'partiel' : 'en_retard',
+          days_late: s.days_late,
+          payment_status: s.payment_status,
         }))
       );
       return { ok: true, downloaded: true };

@@ -873,6 +873,15 @@ textarea {
   align-items: center;
 }
 
+.profile-footer .btn,
+.student-row-actions .btn {
+  padding: 10px 16px;
+  font-size: 15px;
+  font-weight: 600;
+  border-radius: 10px;
+  line-height: 1.2;
+}
+
 .report-actions,
 .print-report-actions {
   display: inline-flex;
@@ -920,6 +929,90 @@ textarea {
 .subject-list {
   margin: 0 0 10px;
   padding-left: 18px;
+}
+
+.student-cell-name {
+  font-weight: 600;
+  font-size: 15px;
+}
+
+.student-subject-lines {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.student-subject-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: auto;
+  padding: 2px 4px 2px 8px;
+  background: transparent;
+  border: 1px solid var(--gsm-border);
+  border-radius: 999px;
+}
+
+.student-subject-chip-text {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  line-height: 1.3;
+}
+
+.student-subject-name {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--gsm-text);
+}
+
+.student-subject-teacher {
+  font-size: 12px;
+  color: var(--gsm-muted);
+  font-weight: 500;
+}
+
+.student-subject-teacher::before {
+  content: "·";
+  margin-right: 6px;
+  color: #c4bdd2;
+}
+
+.student-subject-remove {
+  flex-shrink: 0;
+  width: 18px;
+  height: 18px;
+  border: none;
+  background: transparent;
+  border-radius: 999px;
+  color: #9a93a8;
+  font-size: 14px;
+  line-height: 1;
+  padding: 0;
+  cursor: pointer;
+}
+
+.student-subject-remove:hover {
+  background: #fde8e8;
+  color: var(--gsm-danger);
+}
+
+.student-subject-add {
+  border: none;
+  background: transparent;
+  padding: 0;
+  color: var(--gsm-primary);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.student-subject-add:hover {
+  text-decoration: underline;
 }
 
 .subject-chips {

@@ -198,6 +198,7 @@ const EXTRA_SUBJECTS = [
   'Comptabilité',
   'Organisation des Entreprises',
   'SI',
+  'Prim',
 ];
 
 /** Matières de référence lycée (seed + liaisons niveaux vides). */
@@ -342,7 +343,7 @@ function seedIfEmpty() {
 function ensureDefaultLevelSubjectLinks() {
   const ins = db.prepare('INSERT OR IGNORE INTO level_subjects (level_id, subject_id) VALUES (?, ?)');
   const collegeNames = ['Mathématiques', 'Physique-Chimie', 'SVT', 'Français'];
-  const primaireNames = ['Français', 'Arabe', 'Mathématiques'];
+  const primaireNames = ['Prim'];
 
   function linkIfLevelEmpty(cycle, levelName, subjectNames) {
     const lev = db.prepare(`SELECT id FROM levels WHERE cycle = ? AND name = ?`).get(cycle, levelName);

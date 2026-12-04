@@ -13,6 +13,20 @@
       href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700&family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&display=swap"
       rel="stylesheet"
     />
+    <style>
+      /* Masquer le badge / HUD Netlify */
+      [data-netlify-deploy-id],
+      #netlify-identity-widget,
+      iframe[src*="netlify"],
+      a[href*="www.netlify.com"][target="_blank"],
+      .nf-badge,
+      #nf-hud,
+      .netlify-badge {
+        display: none !important;
+        visibility: hidden !important;
+        pointer-events: none !important;
+      }
+    </style>
   </head>
   <body>
     <div id="root"></div>

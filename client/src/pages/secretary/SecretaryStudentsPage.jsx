@@ -10,10 +10,13 @@ import ImportStudentsModal from '../../components/import/ImportStudentsModal';
 import { PAY_LABEL, badgeClassForPayment } from '../../components/shared/constants';
 import { formatDateFr } from '../../utils/whatsapp';
 import ReportActions from '../../components/shared/ReportActions';
-import { buildClassReportPath, buildStudentReportPath } from '../../utils/reportPdf';
+import { buildCenterReportPath, buildClassReportPath, buildStudentReportPath } from '../../utils/reportPdf';
 import { usePaymentRefresh } from '../../context/DataRefreshContext';
 import MonthPicker from '../../components/shared/MonthPicker';
 import ClassPaymentTables from '../../components/shared/ClassPaymentTables';
+import DeleteStudentButton from '../../components/shared/DeleteStudentButton';
+import LoadError from '../../components/shared/LoadError';
+import { formatMoney } from '../../utils/format';
 import { isIndependentLevel, levelsGroupedForSelect } from '../../utils/cycles';
 
 export default function SecretaryStudentsPage() {
@@ -29,6 +32,7 @@ export default function SecretaryStudentsPage() {
   const [month, setMonth] = useState(() => new Date().toISOString().slice(0, 7));
   const [msg, setMsg] = useState(null);
   const [err, setErr] = useState(null);
+  const [loadingOverview, setLoadingOverview] = useState(true);
   const [stopOpen, setStopOpen] = useState(false);
   const [stopForm, setStopForm] = useState({ reason: '', stopped_at: '' });
 
@@ -41,11 +45,25 @@ export default function SecretaryStudentsPage() {
   const [payOpen, setPayOpen] = useState(false);
   const [quickPay, setQuickPay] = useState(null);
   const [importOpen, setImportOpen] = useState(false);
+  const [subjectPicker, setSubjectPicker] = useState(null);
+  const [levelSubjectChoices, setLevelSubjectChoices] = useState([]);
 
   const loadOverview = useCallback(async () => {
-    const [ov, lv] = await Promise.all([api('/secretary/students-overview'), api('/levels')]);
-    setOverview(ov);
-    setLevels(lv.levels || []);
+    setLoadingOverview(true);
+    setErr(null);
+    try {
+      const [ov, lv] = await Promise.all([api('/secretary/students-overview'), api('/levels')]);
+      if (!ov || !Array.isArray(ov.cycles)) {
+        throw new Error('Réponse élèves invalide. Réessayez ou contactez l’administrateur.');
+      }
+      setOverview(ov);
+      setLevels(lv.levels || []);
+    } catch (e) {
+      setOverview(null);
+      throw e;
+    } finally {
+      setLoadingOverview(false);
+    }
   }, []);
 
   const loadLevel = useCallback(async (levelId, m = month) => {
@@ -54,12 +72,12 @@ export default function SecretaryStudentsPage() {
   }, [month]);
 
   useEffect(() => {
-    loadOverview().catch((e) => setErr(e.message || 'Erreur'));
+    loadOverview().catch((e) => setErr(e.message || 'Impossible de charger les élèves. Réessayer.'));
   }, [loadOverview]);
 
   usePaymentRefresh(() => {
-    loadOverview().catch(() => {});
-    if (selectedLevelId) loadLevel(selectedLevelId, month).catch(() => {});
+    loadOverview().catch((e) => setErr(e.message || 'Impossible de recharger les élèves.'));
+    if (selectedLevelId) loadLevel(selectedLevelId, month).catch((e) => setErr(e.message || 'Erreur'));
   });
 
   useEffect(() => {
@@ -109,14 +127,23 @@ export default function SecretaryStudentsPage() {
     }
   }
 
-  async function openProfile(id, fromSearch = false) {
+  async function openProfile(id, fromSearch = false, { openEnroll = false } = {}) {
+    if (!id) {
+      setErr('Élève introuvable.');
+      return;
+    }
     setErr(null);
     try {
       const d = await api(`/students/${id}/detail-full`);
+      if (!d?.student?.id) {
+        throw new Error('Fiche élève invalide. Réessayez.');
+      }
       setProfile(d);
       setProfileFromClass(fromSearch ? false : view === 'class');
+      if (openEnroll) setEnrollOpen(true);
     } catch (e) {
-      setErr(e.message || 'Erreur');
+      setProfile(null);
+      setErr(e.message || 'Impossible d’ouvrir la fiche élève.');
     }
   }
 
@@ -128,7 +155,7 @@ export default function SecretaryStudentsPage() {
   async function handleStudentCreated(result) {
     setMsg(
       result.first_payment_amount
-        ? `Élève inscrit — ${Math.round(result.first_payment_amount)} DH encaissés.`
+        ? `Élève inscrit — ${Math.round(Number(result.first_payment_amount) || 0)} DH encaissés.`
         : 'Élève créé avec succès.'
     );
     if (result.level_id) {
@@ -166,6 +193,41 @@ export default function SecretaryStudentsPage() {
     }
   }
 
+  function deleteStudentButton(st) {
+    return (
+      <DeleteStudentButton
+        student={st}
+        className="btn danger-outline"
+        onDeleted={async () => {
+          setProfile(null);
+          setMsg(`${st.full_name} supprimé.`);
+          await refreshAll();
+        }}
+        onError={(e) => setErr(e.message || 'Erreur')}
+      />
+    );
+  }
+
+  function openEdit(st) {
+    setEditRow({
+      id: st.student_id || st.id,
+      full_name: st.full_name || '',
+      student_phone: st.student_phone || st.phone || '',
+      level_id: st.level_id || selectedLevelId,
+      cycle: st.cycle || levelData?.level?.cycle,
+      enrollment_date: st.enrollment_date || null,
+    });
+    setEditOpen(true);
+  }
+
+  function editStudentButton(st) {
+    return (
+      <button type="button" className="btn secondary" onClick={() => openEdit(st)}>
+        Modifier
+      </button>
+    );
+  }
+
   async function archiveStudent(s) {
     if (!window.confirm(`Archiver ${s.full_name} ?`)) return;
     try {
@@ -180,6 +242,87 @@ export default function SecretaryStudentsPage() {
 
   const activeSub = profile?.subscriptions?.find((s) => s.status === 'active');
   const profileStudent = profile?.student;
+
+  async function openAddSubject(st) {
+    if (!st?.subscription_id) {
+      await openProfile(st.student_id || st.id, false, { openEnroll: true });
+      return;
+    }
+    const levelId = selectedLevelId || profileStudent?.level_id;
+    try {
+      const d = await api(`/subjects/by-level/${levelId}`);
+      setLevelSubjectChoices(d.subjects || []);
+      setSubjectPicker(st);
+    } catch (e) {
+      setErr(e.message || 'Impossible de charger les matières.');
+    }
+  }
+
+  async function saveSubjectIds(st, ids, message) {
+    await api(`/subscriptions/${st.subscription_id}`, { method: 'PATCH', body: { subject_ids: ids } });
+    setSubjectPicker(null);
+    setMsg(message);
+    await refreshAll();
+    const sid = st.student_id || st.id;
+    if (profile?.student?.id === sid) await openProfile(sid);
+  }
+
+  async function addChosenSubject(subject) {
+    const st = subjectPicker;
+    if (!st) return;
+    const ids = [...new Set([...(st.subject_lines || []).map((l) => Number(l.subject_id)), Number(subject.id)])];
+    try {
+      await saveSubjectIds(st, ids, `${subject.name} ajoutée pour ${st.full_name}.`);
+    } catch (e) {
+      setErr(e.message || 'Impossible d’ajouter la matière.');
+    }
+  }
+
+  async function removeSubject(st, line) {
+    const lines = st.subject_lines || [];
+    if (lines.length <= 1) {
+      setErr('Gardez au moins une matière. Pour tout retirer, modifiez l’inscription.');
+      return;
+    }
+    if (!window.confirm(`Retirer ${line.subject_name} pour ${st.full_name} ?`)) return;
+    const ids = lines.map((l) => Number(l.subject_id)).filter((id) => id !== Number(line.subject_id));
+    try {
+      await saveSubjectIds(st, ids, `${line.subject_name} retirée pour ${st.full_name}.`);
+    } catch (e) {
+      setErr(e.message || 'Impossible de retirer la matière.');
+    }
+  }
+
+  function subjectControls(st) {
+    const lines = st.subject_lines || [];
+    return (
+      <div className="student-subject-lines">
+        {lines.length === 0 && <span className="muted">Aucune matière</span>}
+        {lines.map((l) => (
+          <div key={l.subject_id} className="student-subject-chip">
+            <span className="student-subject-chip-text">
+              <span className="student-subject-name">{l.subject_name}</span>
+              {l.teacher_name ? <span className="student-subject-teacher">{l.teacher_name}</span> : null}
+            </span>
+            {st.subscription_id ? (
+              <button
+                type="button"
+                className="student-subject-remove"
+                onClick={() => removeSubject(st, l)}
+                aria-label={`Retirer ${l.subject_name}`}
+                title="Retirer"
+              >
+                ×
+              </button>
+            ) : null}
+          </div>
+        ))}
+        <button type="button" className="student-subject-add" onClick={() => openAddSubject(st)}>
+          + Ajouter une matière
+        </button>
+      </div>
+    );
+  }
   const lastPayment = activeSub?.payments?.[0];
   const lastReceipt = activeSub?.payments?.find((p) => p.receipt_number);
   const showBack = view !== 'overview' || profile;
@@ -193,11 +336,14 @@ export default function SecretaryStudentsPage() {
             <p className="muted page-subtitle">Total élèves actifs : {overview.total_active}</p>
           )}
           {view === 'class' && levelData && (
-            <p className="muted page-subtitle">{levelData.level.name} — {levelData.summary.total} élèves</p>
+            <p className="muted page-subtitle">
+              {levelData.level?.name} — {levelData.summary?.total ?? levelData.summary?.total_students ?? 0} élèves
+            </p>
           )}
         </div>
         {view === 'overview' && (
           <div className="topbar-actions">
+            <ReportActions apiPath={buildCenterReportPath(month)} downloadLabel="PDF du centre" />
             <button type="button" className="btn secondary" onClick={() => setImportOpen(true)}>
               Importer des élèves
             </button>
@@ -215,31 +361,59 @@ export default function SecretaryStudentsPage() {
       )}
 
       <Toast type="success" message={msg} onClose={() => setMsg(null)} />
-      <Toast type="error" message={err} onClose={() => setErr(null)} />
+      {view !== 'overview' && <Toast type="error" message={err} onClose={() => setErr(null)} />}
 
-      {view === 'overview' && overview && (
-        <div className="cycle-grid">
-          {overview.cycles.map((c) => (
-            <button key={c.id} type="button" className="card cycle-card" onClick={() => enterCycle(c.id)}>
-              <h3>{c.label}</h3>
-              <p className="muted">{c.student_count} élèves</p>
-            </button>
-          ))}
-        </div>
+      {view === 'overview' && err && (
+        <LoadError
+          message={err}
+          onRetry={() =>
+            loadOverview().catch((e) => setErr(e.message || 'Impossible de charger les élèves. Réessayer.'))
+          }
+        />
+      )}
+
+      {view === 'overview' && loadingOverview && !overview && !err && (
+        <p className="muted empty-state">Chargement des élèves…</p>
+      )}
+
+      {view === 'overview' && overview && !err && (
+        <>
+          {Number(overview.total_active) === 0 && (
+            <div className="card empty-state" style={{ marginBottom: 16 }}>
+              Aucun élève enregistré
+            </div>
+          )}
+          {(overview.cycles || []).length === 0 ? (
+            <div className="card empty-state">Aucun cycle / niveau configuré.</div>
+          ) : (
+            <div className="cycle-grid">
+              {(overview.cycles || []).map((c) => (
+                <button key={c.id} type="button" className="card cycle-card" onClick={() => enterCycle(c.id)}>
+                  <h3>{c.label}</h3>
+                  <p className="muted">{c.student_count} élève{c.student_count !== 1 ? 's' : ''}</p>
+                </button>
+              ))}
+            </div>
+          )}
+        </>
       )}
 
       {view === 'cycle' && cycleData && (
         <section>
           <h3>{cycleData.label}</h3>
-          <div className="class-cards">
-            {cycleData.levels.map((lv) => (
-              <div key={lv.id} className="class-card">
-                <h4>{lv.name}</h4>
-                <p className="muted">{lv.student_count} élèves</p>
-                <button type="button" className="btn btn-sm" onClick={() => openClass(lv.id)}>Voir</button>
-              </div>
-            ))}
-          </div>
+          {(cycleData.levels || []).length === 0 ? (
+            <div className="card empty-state">Aucun élève enregistré</div>
+          ) : (
+            <div className="class-cards">
+              {(cycleData.levels || []).map((lv) => (
+                <div key={lv.id} className="class-card">
+                  <h4>{lv.name}</h4>
+                  <p className="muted">{lv.student_count} élève{lv.student_count !== 1 ? 's' : ''}</p>
+                  <button type="button" className="btn btn-sm" onClick={() => openClass(lv.id)}>Voir</button>
+                </div>
+              ))}
+            </div>
+          )}
         </section>
       )}
 
@@ -247,33 +421,77 @@ export default function SecretaryStudentsPage() {
         <>
           <div className="report-toolbar" style={{ marginBottom: 12, display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
             <MonthPicker month={month} onChange={setMonth} />
-            <ReportActions apiPath={buildClassReportPath(selectedLevelId, month, 'month')} />
+            <ReportActions apiPath={buildClassReportPath(selectedLevelId, month, 'month')} downloadLabel="PDF de la classe" />
           </div>
           <div className="grid cols-4 kpi-row">
-            <div className="card stat"><div className="label">Ont payé</div><div className="value">{levelData.summary.paid}</div></div>
-            <div className="card stat"><div className="label">Pas encore payé</div><div className="value">{levelData.summary.unpaid_current ?? levelData.summary.unpaid}</div></div>
-            <div className="card stat stat-danger"><div className="label">Retard &gt; 1 mois</div><div className="value">{levelData.summary.overdue_over_month ?? levelData.summary.late}</div></div>
-            <div className="card stat stat-warning"><div className="label">À encaisser</div><div className="value">{Math.round(levelData.summary.remaining_to_collect)} DH</div></div>
+            <div className="card stat"><div className="label">Ont payé</div><div className="value">{levelData.summary?.paid ?? levelData.summary?.paid_students ?? 0}</div></div>
+            <div className="card stat"><div className="label">Pas encore payé</div><div className="value">{levelData.summary?.unpaid_current ?? levelData.summary?.unpaid ?? 0}</div></div>
+            <div className="card stat stat-danger"><div className="label">Retard &gt; 1 mois</div><div className="value">{levelData.summary?.overdue_over_month ?? levelData.summary?.late ?? 0}</div></div>
+            <div className="card stat stat-warning"><div className="label">À encaisser</div><div className="value">{formatMoney(levelData.summary?.remaining_to_collect)}</div></div>
           </div>
 
+          {(levelData.summary?.no_subscription > 0 || (levelData.not_enrolled || []).length > 0) && (
+            <div className="card" style={{ marginBottom: 16, borderLeft: '4px solid var(--warning, #d97706)' }}>
+              <strong>Élèves pas encore inscrits</strong>
+              <p className="muted" style={{ marginBottom: 8 }}>
+                Ces élèves sont dans la classe mais n’ont pas d’inscription (matières / tarif). Ils n’apparaissent pas dans les tableaux de paiement tant qu’ils ne sont pas inscrits.
+              </p>
+              <ul style={{ margin: 0, paddingLeft: 18 }}>
+                {(levelData.not_enrolled || []).map((st) => (
+                  <li key={st.student_id || st.id}>
+                    {st.full_name}{' '}
+                    <button
+                      type="button"
+                      className="btn secondary btn-sm"
+                      onClick={() => openProfile(st.student_id || st.id, false, { openEnroll: true })}
+                    >
+                      Voir / Inscrire
+                    </button>{' '}
+                    {editStudentButton(st)}{' '}
+                    {deleteStudentButton(st)}
+                    {subjectControls(st)}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          <p className="muted" style={{ marginTop: 0 }}>
+            En haut, les élèves déjà payés ce mois. Pour les autres, Encaisser permet de corriger le prix et d’ajouter le numéro.
+          </p>
           <ClassPaymentTables
             paid={levelData.payment_lists?.paid || []}
             unpaid={levelData.payment_lists?.unpaid || []}
             overdue={levelData.payment_lists?.overdue_over_month || []}
-            renderUnpaidActions={(st) => (
-              <div className="action-group">
-                <button type="button" className="btn secondary btn-sm" onClick={() => openProfile(st.student_id || st.id)}>
+            renderNameExtra={subjectControls}
+            renderPaidActions={(st) => (
+              <div className="action-group student-row-actions">
+                <button type="button" className="btn secondary" onClick={() => openProfile(st.student_id || st.id)}>
                   Voir
                 </button>
+                {editStudentButton(st)}
+                {deleteStudentButton(st)}
+              </div>
+            )}
+            renderUnpaidActions={(st) => (
+              <div className="action-group student-row-actions">
+                <button type="button" className="btn secondary" onClick={() => openProfile(st.student_id || st.id)}>
+                  Voir
+                </button>
+                {editStudentButton(st)}
+                {deleteStudentButton(st)}
                 {st.subscription_id && (
                   <button
                     type="button"
-                    className="btn btn-sm"
+                    className="btn"
                     onClick={() =>
                       setQuickPay({
                         subscriptionId: st.subscription_id,
+                        studentId: st.student_id,
                         studentName: st.full_name,
                         levelName: levelData.level.name,
+                        studentPhone: st.phone || st.student_phone || '',
+                        monthlyPrice: st.monthly_price,
                         expectedAmount: st.amount_due || st.monthly_price,
                       })
                     }
@@ -284,19 +502,24 @@ export default function SecretaryStudentsPage() {
               </div>
             )}
             renderOverdueActions={(st) => (
-              <div className="action-group">
-                <button type="button" className="btn secondary btn-sm" onClick={() => openProfile(st.student_id || st.id)}>
+              <div className="action-group student-row-actions">
+                <button type="button" className="btn secondary" onClick={() => openProfile(st.student_id || st.id)}>
                   Voir
                 </button>
+                {editStudentButton(st)}
+                {deleteStudentButton(st)}
                 {st.subscription_id && (
                   <button
                     type="button"
-                    className="btn btn-sm"
+                    className="btn"
                     onClick={() =>
                       setQuickPay({
                         subscriptionId: st.subscription_id,
+                        studentId: st.student_id,
                         studentName: st.full_name,
                         levelName: levelData.level.name,
+                        studentPhone: st.phone || st.student_phone || '',
+                        monthlyPrice: st.monthly_price,
                         expectedAmount: st.amount_due || st.monthly_price,
                       })
                     }
@@ -366,12 +589,13 @@ export default function SecretaryStudentsPage() {
             <h4>Inscription</h4>
             {activeSub ? (
               <>
-                <ul className="subject-list">
-                  {(activeSub.subject_lines || []).map((l) => (
-                    <li key={l.subject_id}>{l.subject_name}</li>
-                  ))}
-                </ul>
-                <p><strong>{Number(activeSub.total_price).toFixed(0)} DH / mois</strong></p>
+                {subjectControls({
+                  ...profileStudent,
+                  student_id: profileStudent.id,
+                  subscription_id: activeSub.id,
+                  subject_lines: activeSub.subject_lines || [],
+                })}
+                <p><strong>{formatMoney(activeSub.total_price)} / mois</strong></p>
                 <p>Prochaine échéance : {formatDateFr(activeSub.due_date)}</p>
                 <p>
                   Statut :{' '}
@@ -394,7 +618,7 @@ export default function SecretaryStudentsPage() {
           {activeSub && (
             <section className="profile-block">
               <h4>Paiement du mois</h4>
-              <p>Dernier paiement : {lastPayment ? `${formatDateFr(lastPayment.payment_date)} — ${Number(lastPayment.amount).toFixed(0)} DH` : '—'}</p>
+              <p>Dernier paiement : {lastPayment ? `${formatDateFr(lastPayment.payment_date)} — ${formatMoney(lastPayment.amount)}` : '—'}</p>
               <p>Prochaine échéance : {formatDateFr(activeSub.due_date)}</p>
               <button type="button" className="btn btn-lg btn-success" onClick={() => setPayOpen(true)}>Encaisser</button>
             </section>
@@ -443,6 +667,27 @@ export default function SecretaryStudentsPage() {
             <button type="button" className="btn danger-outline" onClick={() => archiveStudent(profileStudent)}>
               Archiver
             </button>
+            {deleteStudentButton(profileStudent)}
+          </div>
+        </Modal>
+      )}
+
+      {subjectPicker && (
+        <Modal title={`Ajouter une matière — ${subjectPicker.full_name}`} onClose={() => setSubjectPicker(null)}>
+          <p className="muted">
+            Le prix mensuel reste {formatMoney(subjectPicker.monthly_price)}. Il est réparti sur les matières.
+          </p>
+          {levelSubjectChoices.filter((s) => s && !(subjectPicker.subject_lines || []).some((l) => Number(l.subject_id) === Number(s.id))).length === 0 && (
+            <p>Toutes les matières de cette classe sont déjà inscrites.</p>
+          )}
+          <div className="action-group">
+            {levelSubjectChoices
+              .filter((s) => s && !(subjectPicker.subject_lines || []).some((l) => Number(l.subject_id) === Number(s.id)))
+              .map((s) => (
+                <button key={s.id} type="button" className="btn secondary" onClick={() => addChosenSubject(s)}>
+                  {s.name}
+                </button>
+              ))}
           </div>
         </Modal>
       )}
@@ -463,8 +708,11 @@ export default function SecretaryStudentsPage() {
         open={payOpen}
         onClose={() => setPayOpen(false)}
         subscriptionId={activeSub?.id}
+        studentId={profileStudent?.id}
         studentName={profileStudent?.full_name}
         levelName={profileStudent?.level_name || levelData?.level?.name}
+        studentPhone={profileStudent?.student_phone || ''}
+        monthlyPrice={activeSub?.total_price}
         expectedAmount={activeSub?.total_price}
         onSuccess={async () => {
           setPayOpen(false);
@@ -477,8 +725,11 @@ export default function SecretaryStudentsPage() {
         open={!!quickPay}
         onClose={() => setQuickPay(null)}
         subscriptionId={quickPay?.subscriptionId}
+        studentId={quickPay?.studentId}
         studentName={quickPay?.studentName}
         levelName={quickPay?.levelName}
+        studentPhone={quickPay?.studentPhone}
+        monthlyPrice={quickPay?.monthlyPrice}
         expectedAmount={quickPay?.expectedAmount}
         onSuccess={async () => {
           setQuickPay(null);

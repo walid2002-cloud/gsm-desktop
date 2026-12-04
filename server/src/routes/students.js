@@ -567,10 +567,26 @@ router.post('/:id/resume-continuing', requireRole('SECRETAIRE', 'ADMIN'), (req, 
   }
 });
 
-router.delete('/:id', requireRole('ADMIN'), (req, res) => {
-  return res.status(400).json({
-    error: 'Suppression définitive interdite. Utilisez le statut « archivé ».',
-  });
+router.delete('/:id', (req, res) => {
+  const id = Number(req.params.id);
+  const existing = db.prepare('SELECT id, full_name FROM students WHERE id = ?').get(id);
+  if (!existing) return res.status(404).json({ error: 'Élève introuvable' });
+  try {
+    const tx = db.transaction(() => {
+      const payIds = db.prepare('SELECT id FROM payments WHERE student_id = ?').all(id).map((p) => p.id);
+      if (payIds.length) {
+        db.prepare(`DELETE FROM receipts WHERE payment_id IN (${payIds.map(() => '?').join(',')})`).run(...payIds);
+        db.prepare('DELETE FROM payments WHERE student_id = ?').run(id);
+      }
+      db.prepare('DELETE FROM subscriptions WHERE student_id = ?').run(id);
+      db.prepare('DELETE FROM students WHERE id = ?').run(id);
+    });
+    tx();
+    logActivity(req.user.id, 'student_deleted', `Élève #${id} ${existing.full_name} supprimé.`);
+    res.json({ ok: true });
+  } catch (e) {
+    res.status(400).json({ error: e.message || 'Impossible de supprimer cet élève.' });
+  }
 });
 
 module.exports = router;

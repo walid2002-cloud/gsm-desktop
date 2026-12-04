@@ -17,6 +17,7 @@ function normalizeSubject(name) {
 }
 
 const PRIMAIRE_RATES = {
+  Prim: 50,
   Français: 45,
   Arabe: 40,
   Mathématiques: 50,

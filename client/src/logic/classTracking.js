@@ -86,15 +86,29 @@ function paidTowardCurrentDue(payments, sub, today = todayStr()) {
   return roundMoney(total);
 }
 
-function classifyMonthBucket({ paidInMonth, expected, dueDate, monthStr, today }) {
+function classifyMonthBucket({
+  paidInMonth,
+  expected,
+  dueDate,
+  monthStr,
+  today,
+  remainingAmount,
+  paymentStatus,
+}) {
   const expectedAmt = roundMoney(expected || 0);
   const paidAmt = roundMoney(paidInMonth || 0);
   const due = dueDate ? String(dueDate).slice(0, 10) : null;
   const monthDue = monthDueDate(monthStr);
+  const remaining = remainingAmount == null ? null : roundMoney(remainingAmount);
+  const settledOnSub = remaining != null && remaining <= SETTLED_REMAINDER;
+  const markedPaid = String(paymentStatus || '') === 'paye';
 
   const nothingDue = expectedAmt <= SETTLED_REMAINDER;
   const paidByAmount = !nothingDue && paidAmt >= expectedAmt - SETTLED_REMAINDER;
-  const advancedPastMonth = Boolean(due && due > monthDue);
+  // due_date est souvent le 1er du mois suivant dès l’inscription, même sans paiement :
+  // ne compter « avancé » que si le solde ou le statut confirment un règlement complet.
+  const advancedPastMonth =
+    Boolean(due && due > monthDue) && (paidByAmount || settledOnSub || markedPaid);
   const paid = nothingDue || paidByAmount || advancedPastMonth;
 
   if (paid) return BUCKET_PAID;
@@ -125,6 +139,8 @@ function decorateTrackingStudent(payments, sub, monthStr, today) {
     dueDate: sub.due_date,
     monthStr,
     today,
+    remainingAmount: sub.remaining_amount,
+    paymentStatus: sub.payment_status,
   });
 
   const towardDue = paidTowardCurrentDue(payments, sub, today);
@@ -251,22 +267,78 @@ export function buildClassPaymentTracking({
   const lists = partitionTrackingStudents(studentsOut);
   const unpaidTotal = lists.unpaid.length + lists.overdue_over_month.length;
 
+  const enrolledIds = new Set(studentsOut.map((s) => Number(s.student_id)));
+  const notEnrolled = [];
+  for (const stu of students || []) {
+    if (stu.status !== 'active') continue;
+    if (stu.level_id != null && Number(stu.level_id) !== Number(level.id)) continue;
+    if (stu.continuation_status === 'stopped') continue;
+    if (enrolledIds.has(Number(stu.id))) continue;
+    notEnrolled.push({
+      student_id: stu.id,
+      id: stu.id,
+      subscription_id: null,
+      full_name: stu.full_name,
+      phone: stu.student_phone || null,
+      student_phone: stu.student_phone || null,
+      parent_phone: stu.parent_phone || null,
+      level_name: level.name,
+      monthly_price: null,
+      expected_this_month: 0,
+      paid_this_month: 0,
+      paid_amount: 0,
+      payment_date: null,
+      amount_due: 0,
+      remaining_this_month: 0,
+      due_date: null,
+      days_late: 0,
+      bucket: null,
+      payment_status: 'non_inscrit',
+      payment_label: 'Pas encore inscrit',
+      month_status: 'non_inscrit',
+      not_enrolled: true,
+      on_call_list: false,
+    });
+  }
+
+  const remainingToCollect = roundMoney(
+    [...lists.unpaid, ...lists.overdue_over_month].reduce((s, r) => s + roundMoney(r.amount_due), 0)
+  );
+  const totalActive = studentsOut.length + notEnrolled.length;
+
+  const summary = {
+    total_students: totalActive,
+    total: totalActive,
+    paid_students: lists.paid.length,
+    paid: lists.paid.length,
+    unpaid_students: unpaidTotal,
+    unpaid: unpaidTotal,
+    unpaid_current: lists.unpaid.length,
+    overdue_over_month: lists.overdue_over_month.length,
+    late: lists.overdue_over_month.length,
+    no_subscription: notEnrolled.length,
+    remaining_to_collect: remainingToCollect,
+    remaining_total: remainingToCollect,
+    call_list: studentsOut.filter((s) => s.on_call_list).length,
+  };
+
+  const payment_lists = {
+    paid: lists.paid,
+    unpaid: lists.unpaid,
+    overdue_over_month: lists.overdue_over_month,
+  };
+
   return {
     level: { id: level.id, name: level.name, cycle: level.cycle },
     month,
     today,
     subject_id: subjectId ? Number(subjectId) : null,
-    students: studentsOut,
+    students: [...studentsOut, ...notEnrolled],
     paid: lists.paid,
     unpaid: lists.unpaid,
     overdue_over_month: lists.overdue_over_month,
-    summary: {
-      total_students: studentsOut.length,
-      paid_students: lists.paid.length,
-      unpaid_students: unpaidTotal,
-      unpaid_current: lists.unpaid.length,
-      overdue_over_month: lists.overdue_over_month.length,
-      call_list: studentsOut.filter((s) => s.on_call_list).length,
-    },
+    not_enrolled: notEnrolled,
+    payment_lists,
+    summary,
   };
 }

@@ -10,7 +10,7 @@ function fileNameOf(filePath) {
   return filePath?.split(/[/\\]/).pop() || '';
 }
 
-export default function ReportActions({ apiPath, fileName }) {
+export default function ReportActions({ apiPath, fileName, downloadLabel = 'Télécharger PDF' }) {
   const [generating, setGenerating] = useState(false);
   const [printing, setPrinting] = useState(false);
   const [done, setDone] = useState(null);
@@ -48,7 +48,7 @@ export default function ReportActions({ apiPath, fileName }) {
   return (
     <div className="report-actions">
       <button type="button" className="btn secondary btn-sm" disabled={generating} onClick={handleDownloadPdf}>
-        {generating ? 'Génération…' : 'Télécharger PDF'}
+        {generating ? 'Génération…' : downloadLabel}
       </button>
       <button type="button" className="btn secondary btn-sm" disabled={printing} onClick={handlePrint}>
         {printing ? 'Préparation…' : 'Imprimer'}
@@ -57,7 +57,7 @@ export default function ReportActions({ apiPath, fileName }) {
       {done && (
         <span className="report-actions-success">
           {done.startsWith('web:')
-            ? 'Dans la boîte d’impression, choisissez Enregistrer en PDF.'
+            ? 'Le rapport est dans le nouvel onglet. Enregistrez cet onglet en PDF.'
             : `PDF téléchargé : ${fileNameOf(done)}`}
           {!done.startsWith('web:') && (
             <>

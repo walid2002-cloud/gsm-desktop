@@ -10,10 +10,13 @@ import ImportTeachersModal from '../../components/import/ImportTeachersModal';
 import { monthToPeriod } from '../../utils/month';
 import { useDataRefresh } from '../../context/DataRefreshContext';
 import PrintReportButton from '../../components/shared/PrintReportButton';
-import { buildClassReportPath } from '../../utils/reportPdf';
+import { buildCenterReportPath, buildClassReportPath, buildTeacherReportPath } from '../../utils/reportPdf';
+import ReportActions from '../../components/shared/ReportActions';
 import TeacherFormModal from '../../components/admin/TeacherFormModal';
 import ClassPaymentTables from '../../components/shared/ClassPaymentTables';
+import DeleteStudentButton from '../../components/shared/DeleteStudentButton';
 import { CYCLE_LABELS, CYCLE_ORDER } from '../../utils/cycles';
+import { formatMoney, formatMoneyExact } from '../../utils/format';
 
 export default function AdmTeachers() {
   const { notifyPaymentRecorded } = useDataRefresh();
@@ -70,6 +73,19 @@ export default function AdmTeachers() {
   async function loadClass(levelId, m = month) {
     const d = await api(`/class-analytics/synthesis?level_id=${levelId}&month=${m}`);
     setClassData(d);
+  }
+
+  function deleteStudentButton(st) {
+    return (
+      <DeleteStudentButton
+        student={st}
+        onDeleted={async () => {
+          setSubjectDetail(null);
+          if (classData?.level?.id) await loadClass(classData.level.id);
+        }}
+        onError={(e) => setErr(e.message || 'Erreur')}
+      />
+    );
   }
 
   useEffect(() => {
@@ -170,6 +186,7 @@ export default function AdmTeachers() {
             <button type="button" className="btn secondary" onClick={() => setImportOpen(true)}>
               Importer des professeurs
             </button>
+            <ReportActions apiPath={buildCenterReportPath(month)} downloadLabel="PDF du centre" />
             <button type="button" className="btn btn-lg" onClick={() => { setEditTeacher(null); setAddOpen(true); }}>
               + Ajouter professeur
             </button>
@@ -244,11 +261,11 @@ export default function AdmTeachers() {
                 <div className="card stat"><div className="label">Effectif</div><div className="value">{classData.summary.total_students}</div></div>
                 <div className="card stat"><div className="label">Matières</div><div className="value">{classData.summary.subject_count}</div></div>
                 <div className="card stat"><div className="label">Professeurs</div><div className="value">{classData.summary.teacher_count}</div></div>
-                <div className="card stat"><div className="label">Encaissé</div><div className="value">{Math.round(classData.summary.collected_total)} DH</div></div>
+                <div className="card stat"><div className="label">Encaissé</div><div className="value">{formatMoney(classData.summary?.collected_total)}</div></div>
               </div>
               <div className="grid cols-3 kpi-row">
-                <div className="card stat"><div className="label">Parts profs</div><div className="value">{Math.round(classData.summary.teacher_share_total)} DH</div></div>
-                <div className="card stat"><div className="label">Part école</div><div className="value">{Math.round(classData.summary.school_share_total)} DH</div></div>
+                <div className="card stat"><div className="label">Parts profs</div><div className="value">{formatMoneyExact(classData.summary?.teacher_share_total)}</div></div>
+                <div className="card stat"><div className="label">Part école</div><div className="value">{formatMoneyExact(classData.summary?.school_share_total)}</div></div>
               </div>
 
               <div className="card table-card">
@@ -283,7 +300,7 @@ export default function AdmTeachers() {
                         ) : '—'}</td>
                         <td>{sub.enrolled_count}</td>
                         <td>{sub.paid_count ?? 0}</td>
-                        <td>{sub.teacher_id ? `${Math.round(sub.teacher_due ?? sub.teacher_share)} DH` : '—'}</td>
+                        <td>{sub.teacher_id ? formatMoneyExact(sub.teacher_due ?? sub.teacher_share) : '—'}</td>
                         <td>
                           <div className="action-group">
                             {sub.teacher_id ? (
@@ -292,10 +309,12 @@ export default function AdmTeachers() {
                                   Voir
                                 </button>
                                 <PrintReportButton
-                                  apiPath={buildClassReportPath(classData.level.id, month, 'month', {
+                                  apiPath={buildTeacherReportPath(sub.teacher_id, month, {
+                                    levelId: classData.level.id,
                                     subjectId: sub.subject_id,
                                   })}
-                                  label="Imprimer"
+                                  showPrint={false}
+                                  downloadLabel="PDF"
                                 />
                                 <button
                                   type="button"
@@ -341,13 +360,16 @@ export default function AdmTeachers() {
                 paid={classData.payment_lists?.paid || []}
                 unpaid={classData.payment_lists?.unpaid || []}
                 overdue={classData.payment_lists?.overdue_over_month || []}
+                renderPaidActions={deleteStudentButton}
+                renderUnpaidActions={deleteStudentButton}
+                renderOverdueActions={deleteStudentButton}
               />
               <div className="action-group" style={{ marginTop: 8 }}>
                 <PrintReportButton
                   className="btn secondary"
                   apiPath={buildClassReportPath(classData.level.id, month, 'month')}
-                  printLabel="Imprimer"
-                  downloadLabel="Télécharger PDF"
+                  showPrint={false}
+                  downloadLabel="PDF de la classe"
                 />
               </div>
             </>
@@ -423,32 +445,47 @@ export default function AdmTeachers() {
 
       {subjectDetail && classData && (
         <Modal wide title={`${subjectDetail.subject_name} — ${classData.level.name}`} onClose={() => setSubjectDetail(null)}>
+          {(() => {
+            const paid = subjectDetail.payment_lists?.paid || (subjectDetail.students || []).filter((s) => s.bucket === 'paid');
+            const unpaid = subjectDetail.payment_lists?.unpaid || (subjectDetail.students || []).filter((s) => s.bucket === 'unpaid');
+            const overdue =
+              subjectDetail.payment_lists?.overdue_over_month ||
+              (subjectDetail.students || []).filter((s) => s.bucket === 'overdue_over_month');
+            const collected = [...paid, ...unpaid, ...overdue].reduce((s, r) => s + Number(r.paid_amount ?? r.paid_this_month ?? 0), 0);
+            const teacherShare = [...paid, ...unpaid, ...overdue].reduce((s, r) => s + Number(r.teacher_share || 0), 0);
+            return (
+              <>
           <div className="detail-grid" style={{ marginBottom: 16 }}>
             <div><span className="muted">Professeur</span><br />{subjectDetail.teacher_name}</div>
             <div><span className="muted">Rémunération</span><br />{subjectDetail.remuneration_label || '—'}</div>
-            <div><span className="muted">Élèves</span><br />{subjectDetail.enrolled_count}</div>
-            <div><span className="muted">Payés / non payés</span><br />{subjectDetail.paid_count} / {subjectDetail.unpaid_count}</div>
-            <div><span className="muted">Encaissé matière</span><br />{Math.round(subjectDetail.collected_amount)} DH</div>
-            <div><span className="muted">Part professeur</span><br />{Math.round(subjectDetail.teacher_share)} DH</div>
+            <div><span className="muted">Élèves</span><br />{paid.length + unpaid.length + overdue.length}</div>
+            <div><span className="muted">Payés / non payés</span><br />{paid.length} / {unpaid.length}</div>
+            <div><span className="muted">Encaissé matière</span><br />{formatMoneyExact(collected)}</div>
+            <div><span className="muted">Part professeur</span><br />{formatMoneyExact(teacherShare)}</div>
           </div>
           <ClassPaymentTables
-            paid={subjectDetail.payment_lists?.paid || (subjectDetail.students || []).filter((s) => s.bucket === 'paid')}
-            unpaid={subjectDetail.payment_lists?.unpaid || (subjectDetail.students || []).filter((s) => s.bucket === 'unpaid')}
-            overdue={
-              subjectDetail.payment_lists?.overdue_over_month ||
-              (subjectDetail.students || []).filter((s) => s.bucket === 'overdue_over_month')
-            }
+            paid={paid}
+            unpaid={unpaid}
+            overdue={overdue}
+            showTeacherShare
+            renderPaidActions={deleteStudentButton}
+            renderUnpaidActions={deleteStudentButton}
+            renderOverdueActions={deleteStudentButton}
           />
+              </>
+            );
+          })()}
           <div className="action-group" style={{ marginTop: 12 }}>
             {subjectDetail.teacher_id && (
               <>
                 <PrintReportButton
                   className="btn secondary"
-                  apiPath={buildClassReportPath(classData.level.id, month, 'month', {
+                  apiPath={buildTeacherReportPath(subjectDetail.teacher_id, month, {
+                    levelId: classData.level.id,
                     subjectId: subjectDetail.subject_id,
                   })}
-                  printLabel="Imprimer les élèves"
-                  downloadLabel="Télécharger PDF"
+                  showPrint={false}
+                  downloadLabel="PDF du professeur"
                 />
                 <button type="button" className="btn secondary" onClick={() => openDetail(subjectDetail.teacher_id).catch((e) => setErr(e.message))}>
                   Voir fiche professeur

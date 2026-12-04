@@ -131,7 +131,7 @@ export default function EncaissementsPage() {
             <div className="card stat"><div className="label">À jour</div><div className="value">{s.students_paid} élèves</div></div>
             <div className="card stat stat-danger"><div className="label">En retard</div><div className="value">{s.students_late} élèves</div></div>
           </div>
-          <p className="muted collection-rate-hint">{Math.round(s.collection_rate)} % encaissé · {formatMonthLabel(month)}</p>
+          <p className="muted collection-rate-hint">{Math.round(Number(s.collection_rate) || 0)} % encaissé · {formatMonthLabel(month)}</p>
 
           {CYCLE_ORDER.map((cycle) => {
             const levels = overview.cycles?.[cycle] || [];
@@ -153,9 +153,9 @@ export default function EncaissementsPage() {
           </div>
           <div className="grid cols-4 kpi-row">
             <div className="card stat"><div className="label">Élèves</div><div className="value">{classData.summary.total_students}</div></div>
-            <div className="card stat"><div className="label">Attendu</div><div className="value">{Math.round(classData.summary.expected_total)} DH</div></div>
-            <div className="card stat"><div className="label">Encaissé</div><div className="value">{Math.round(classData.summary.collected_total)} DH</div></div>
-            <div className="card stat stat-warning"><div className="label">Reste</div><div className="value">{Math.round(classData.summary.remaining_total)} DH</div></div>
+            <div className="card stat"><div className="label">Attendu</div><div className="value">{formatMoney(classData.summary?.expected_total)}</div></div>
+            <div className="card stat"><div className="label">Encaissé</div><div className="value">{formatMoney(classData.summary?.collected_total)}</div></div>
+            <div className="card stat stat-warning"><div className="label">Reste</div><div className="value">{formatMoney(classData.summary?.remaining_total)}</div></div>
           </div>
 
           <div className="card table-card">
@@ -173,9 +173,9 @@ export default function EncaissementsPage() {
                 {(classData.students || []).map((st) => (
                   <tr key={st.student_id}>
                     <td>{st.full_name}</td>
-                    <td>{Math.round(st.monthly_price)} DH</td>
-                    <td>{Math.round(st.paid_this_month)} DH</td>
-                    <td>{Math.round(st.remaining_this_month)} DH</td>
+                    <td>{formatMoney(st.monthly_price)}</td>
+                    <td>{formatMoney(st.paid_this_month)}</td>
+                    <td>{formatMoney(st.remaining_this_month)}</td>
                     <td>
                       <span className={`badge ${badgeClassForPayment(st.payment_status)}`}>
                         {PAY_LABEL[st.payment_status] || st.payment_status}
@@ -208,7 +208,7 @@ export default function EncaissementsPage() {
                   <td>{p.payment_date}</td>
                   <td>{p.student_name}</td>
                   <td>{p.level_name}</td>
-                  <td>{Math.round(p.amount)} DH</td>
+                  <td>{formatMoney(p.amount)}</td>
                 </tr>
               ))}
             </tbody>

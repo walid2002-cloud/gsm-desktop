@@ -92,6 +92,13 @@ export function buildTeacherReportPath(teacherId, month, extra = {}) {
   return `/pdf-reports/teacher?${params}`;
 }
 
+export function buildCenterReportPath(month) {
+  const params = new URLSearchParams();
+  if (month) params.set('month', month);
+  const q = params.toString();
+  return `/pdf-reports/center${q ? `?${q}` : ''}`;
+}
+
 export function buildStudentReportPath(studentId, month) {
   const params = new URLSearchParams({ student_id: studentId });
   if (month) params.set('month', month);

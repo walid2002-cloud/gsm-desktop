@@ -4,6 +4,7 @@ import { api } from '../../api/client';
 import BackButton from '../../components/shared/BackButton';
 import Modal from '../../components/shared/Modal';
 import { useDataRefresh, usePaymentRefresh } from '../../context/DataRefreshContext';
+import { formatMoneyExact as formatMoney } from '../../utils/format';
 
 const PAY_STATUS = {
   paye: { label: 'Payé', className: 'success' },
@@ -84,7 +85,7 @@ export default function TeachersPayrollPage({ defaultView = 'remaining', embedde
   const displayCount = useMemo(() => {
     if (!summary) return rows.length;
     if (view === 'paid') return summary.paid_count ?? rows.length;
-    if (view === 'remaining') return summary.remaining_count ?? rows.length;
+    if (view === 'remaining' || view === 'all') return summary.remaining_count ?? rows.length;
     return rows.length;
   }, [summary, rows.length, view]);
 
@@ -154,7 +155,7 @@ export default function TeachersPayrollPage({ defaultView = 'remaining', embedde
           {config.totalKey && summary[config.totalKey] != null && (
             <div className="card stat stat-warning">
               <div className="label">{config.totalLabel}</div>
-              <div className="value">{Math.round(summary[config.totalKey])} DH</div>
+              <div className="value">{formatMoney(summary[config.totalKey])}</div>
             </div>
           )}
         </div>
@@ -191,9 +192,9 @@ export default function TeachersPayrollPage({ defaultView = 'remaining', embedde
                   <td>{r.level_names || '—'}</td>
                   <td>{r.subject_names || '—'}</td>
                   <td>{r.paid_student_count ?? r.student_count} élève{(r.paid_student_count ?? r.student_count) > 1 ? 's' : ''} payé{(r.paid_student_count ?? r.student_count) > 1 ? 's' : ''}</td>
-                  <td>{Math.round(r.teacher_share)} DH</td>
-                  <td>{Math.round(r.paid)} DH</td>
-                  <td>{Math.round(r.balance)} DH</td>
+                  <td>{formatMoney(r.teacher_share)}</td>
+                  <td>{formatMoney(r.paid)}</td>
+                  <td>{formatMoney(r.balance)}</td>
                   <td>
                     <span className={`badge ${st.className}`}>{st.label}</span>
                   </td>
@@ -226,13 +227,13 @@ export default function TeachersPayrollPage({ defaultView = 'remaining', embedde
               <strong>Mois :</strong> {formatMonthLabel(month)}
             </p>
             <p>
-              <strong>Montant dû :</strong> {Math.round(payModal.teacher_share)} DH
+              <strong>Montant dû :</strong> {formatMoney(payModal.teacher_share)}
             </p>
             <p>
-              <strong>Déjà payé :</strong> {Math.round(payModal.paid)} DH
+              <strong>Déjà payé :</strong> {formatMoney(payModal.paid)}
             </p>
             <p>
-              <strong>Reste :</strong> {Math.round(payModal.balance)} DH
+              <strong>Reste :</strong> {formatMoney(payModal.balance)}
             </p>
           </div>
           <form onSubmit={confirmPay}>

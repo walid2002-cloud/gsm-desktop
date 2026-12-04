@@ -3,10 +3,10 @@ const { roundMoney, SETTLED_REMAINDER } = require('./money');
 const {
   daysLate,
   isCallListEligible,
-  expectedForCurrentPeriod,
+  expectedForViewedMonth,
   todayStr,
 } = require('./paymentScheduleService');
-const { paidTowardCurrentDue, currentPeriodPaymentStart } = require('./classPaymentTracking');
+const { currentPeriodPaymentStart } = require('./classPaymentTracking');
 
 const CALL_STATUSES = {
   a_appeler: 'À appeler',
@@ -46,10 +46,21 @@ function getCallHistory(studentId, dbConn = db) {
     .all(Number(studentId));
 }
 
+function paidSinceDue(dbConn, sub, today) {
+  const start = String(sub.due_date || '').slice(0, 10);
+  if (!start || !sub.id) return 0;
+  const row = dbConn
+    .prepare(
+      `SELECT COALESCE(SUM(amount), 0) AS s FROM payments
+       WHERE subscription_id = ? AND date(payment_date) >= date(?) AND date(payment_date) <= date(?)`
+    )
+    .get(sub.id, start, String(today).slice(0, 10));
+  return roundMoney(row?.s || 0);
+}
+
 /**
- * Élèves dont le paiement a plus de 15 jours de retard.
- * Disparaissent dès que le paiement correspondant est enregistré ;
- * l'historique d'appels est conservé.
+ * Élèves à réclamer : mois en cours impayé et plus de 7 jours de retard.
+ * Le paiement du mois précédent ne compte pas. Ils sortent dès que le mois est réglé.
  */
 function getCallListStudents({ today = todayStr(), dbConn = db } = {}) {
   const rows = dbConn
@@ -67,8 +78,8 @@ function getCallListStudents({ today = todayStr(), dbConn = db } = {}) {
 
   const list = [];
   for (const sub of rows) {
-    const toward = paidTowardCurrentDue(dbConn, sub, today);
-    const expected = expectedForCurrentPeriod(sub);
+    const toward = paidSinceDue(dbConn, sub, today);
+    const expected = expectedForViewedMonth(sub, String(sub.due_date || '').slice(0, 7));
     const remaining = roundMoney(Math.max(0, expected - toward));
     if (remaining <= SETTLED_REMAINDER) continue;
     if (!isCallListEligible(sub.due_date, today)) continue;

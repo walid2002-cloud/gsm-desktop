@@ -40,8 +40,10 @@ export default function AdmDashboard() {
     load().catch(() => {});
   });
 
-  const maxDaily = Math.max(...(d?.dailyCollections || []).map((x) => x.total), 1);
-  const maxEvo = Math.max(...(evolution?.points || []).map((p) => p.count), 1);
+  const daily = Array.isArray(d?.dailyCollections) ? d.dailyCollections : [];
+  const evoPoints = Array.isArray(evolution?.points) ? evolution.points : [];
+  const maxDaily = Math.max(1, ...daily.map((x) => Number(x?.total) || 0));
+  const maxEvo = Math.max(1, ...evoPoints.map((p) => Number(p?.count) || 0));
   const delta = evolution?.delta || 0;
   const deltaPct = evolution?.delta_pct || 0;
 
@@ -132,13 +134,13 @@ export default function AdmDashboard() {
           </p>
         )}
         <div className="evo-chart">
-          {(evolution?.points || []).map((p) => (
-            <div key={p.period} className="evo-col" title={`${p.period} : ${p.count}`}>
+          {evoPoints.map((p) => (
+            <div key={p.period || p.id} className="evo-col" title={`${p.period || ''} : ${p.count ?? 0}`}>
               <div className="evo-bar-wrap">
-                <div className="evo-bar" style={{ height: `${Math.max(8, (p.count / maxEvo) * 100)}%` }} />
+                <div className="evo-bar" style={{ height: `${Math.max(8, ((Number(p.count) || 0) / maxEvo) * 100)}%` }} />
               </div>
-              <span className="evo-count">{p.count}</span>
-              <span className="evo-label">{p.period.slice(5)}</span>
+              <span className="evo-count">{p.count ?? 0}</span>
+              <span className="evo-label">{String(p.period || '').slice(5) || '—'}</span>
             </div>
           ))}
         </div>
@@ -148,13 +150,13 @@ export default function AdmDashboard() {
         <div className="card">
           <h3 style={{ marginTop: 0 }}>{t('dash.daily')}</h3>
           <div className="bar-chart">
-            {(d?.dailyCollections || []).map((r) => (
+            {daily.map((r) => (
               <div key={r.day} className="bar-row">
-                <span className="bar-label">{r.day.slice(5)}</span>
+                <span className="bar-label">{String(r.day || '').slice(5)}</span>
                 <div className="bar-track">
-                  <div className="bar-fill" style={{ width: `${(r.total / maxDaily) * 100}%` }} />
+                  <div className="bar-fill" style={{ width: `${((Number(r.total) || 0) / maxDaily) * 100}%` }} />
                 </div>
-                <span className="bar-value">{Math.round(r.total)}</span>
+                <span className="bar-value">{Math.round(Number(r.total) || 0)}</span>
               </div>
             ))}
           </div>
@@ -169,7 +171,7 @@ export default function AdmDashboard() {
               </tr>
             </thead>
             <tbody>
-              {(d?.byLevelStudents || []).map((r) => (
+              {(Array.isArray(d?.byLevelStudents) ? d.byLevelStudents : []).map((r) => (
                 <tr key={r.level_name}>
                   <td>{r.level_name}</td>
                   <td>{r.count}</td>
@@ -191,9 +193,9 @@ export default function AdmDashboard() {
           </thead>
           <tbody>
             {byLevel.map((r) => (
-              <tr key={r.level_name}>
+              <tr key={r.level_name || r.id}>
                 <td>{r.level_name}</td>
-                <td>{Math.round(r.total)} DH</td>
+                <td>{Math.round(Number(r.total) || 0)} DH</td>
               </tr>
             ))}
           </tbody>

@@ -10,7 +10,7 @@ import { formatMoney } from '../../utils/format';
 import { collectPayments, expectedCollectAmount } from '../../utils/collectPayments';
 
 const TABS = [
-  { id: 'late', label: 'En retard', className: 'alert-late', countKey: 'late' },
+  { id: 'late', label: 'À réclamer', className: 'alert-late', countKey: 'late' },
   { id: 'today', label: "Aujourd'hui", className: 'alert-today', countKey: 'today' },
   { id: 'upcoming', label: 'À venir', className: 'alert-upcoming', countKey: 'upcoming' },
 ];
@@ -99,14 +99,14 @@ export default function SecAlerts() {
       <div className="topbar">
         <div>
           <h2>Alertes</h2>
-          <p className="muted page-subtitle">Échéances à traiter par classe.</p>
+          <p className="muted page-subtitle">À réclamer : retard de plus de 7 jours. Le livre de classe sert pour les autres.</p>
         </div>
         <button type="button" className="btn secondary btn-sm" onClick={() => load().catch(() => {})}>Actualiser</button>
       </div>
 
       {counts && (
         <div className="grid cols-3 kpi-row">
-          <div className="card stat stat-danger"><div className="label">En retard</div><div className="value">{counts.late}</div></div>
+          <div className="card stat stat-danger"><div className="label">À réclamer</div><div className="value">{counts.late}</div></div>
           <div className="card stat stat-warning"><div className="label">Aujourd&apos;hui</div><div className="value">{counts.today}</div></div>
           <div className="card stat"><div className="label">À venir</div><div className="value">{counts.upcoming}</div></div>
         </div>
@@ -183,24 +183,19 @@ export default function SecAlerts() {
                     <button
                       className="btn btn-sm"
                       type="button"
-                      disabled={collecting}
-                      onClick={() => collectRows([{ subscription_id: r.subscription_id, amount }])}
-                    >
-                      Encaisser
-                    </button>
-                    <button
-                      className="btn secondary btn-sm"
-                      type="button"
                       onClick={() =>
                         setPayModal({
                           subscriptionId: r.subscription_id,
+                          studentId: r.student_id,
                           studentName: r.full_name,
                           levelName: r.level_name,
+                          studentPhone: r.student_phone || '',
+                          monthlyPrice: r.total_price || amount,
                           expectedAmount: amount,
                         })
                       }
                     >
-                      Autre montant
+                      Encaisser
                     </button>
                   </div>
                 </div>
@@ -243,8 +238,11 @@ export default function SecAlerts() {
           open
           onClose={() => setPayModal(null)}
           subscriptionId={payModal.subscriptionId}
+          studentId={payModal.studentId}
           studentName={payModal.studentName}
           levelName={payModal.levelName}
+          studentPhone={payModal.studentPhone}
+          monthlyPrice={payModal.monthlyPrice}
           expectedAmount={payModal.expectedAmount}
           onSuccess={load}
         />

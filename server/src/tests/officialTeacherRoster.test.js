@@ -242,8 +242,10 @@ assert.strictEqual(ac3Rows.SVT.percentage_override, 60);
 
 const primaire = db.prepare(`SELECT id FROM levels WHERE name = 'Primaire' AND COALESCE(is_active,1)=1`).get();
 const primaireRows = subjectsForLevel(primaire.id);
-assert.ok(primaireRows.every((r) => r.full_name === 'Chaymae'));
-assert.ok(primaireRows.every((r) => r.percentage_override === 50));
+assert.strictEqual(primaireRows.length, 1);
+assert.strictEqual(primaireRows[0].name, 'Prim');
+assert.strictEqual(primaireRows[0].full_name, 'Chaymae');
+assert.strictEqual(primaireRows[0].percentage_override, 50);
 
 const communication = db.prepare(`SELECT * FROM levels WHERE name = 'Communication'`).get();
 assert.ok(communication, 'classe Communication créée');

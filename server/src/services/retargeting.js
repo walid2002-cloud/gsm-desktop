@@ -130,14 +130,14 @@ function buildWhatsAppMessage(studentId, subjectIds = []) {
 
   const text = `Bonjour ${data.student.full_name} 👋
 
-Tu suis actuellement ${currentList} chez GSM Sidi Moumen.
+Tu suis actuellement ${currentList} chez GSM Mohammedia.
 
 Pour ton niveau ${data.student.level_name}, nous proposons également :
 ${subjectList}
 
 Si tu souhaites compléter ta préparation, nous pouvons te proposer une formule adaptée.
 
-GSM Sidi Moumen`;
+GSM Mohammedia`;
 
   return {
     phone: normalized,

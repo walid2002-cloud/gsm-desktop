@@ -223,21 +223,21 @@ check('Par classe : résumé et lignes utilisent le même mois', () => {
   }
 });
 
-console.log('\n── Liste d’appels 15 / 16 jours ──');
+console.log('\n── Liste à réclamer 7 / 8 jours ──');
 
-const callsOn16 = getCallListStudents({ today: '2026-12-16', dbConn: db });
-const callsOn17 = getCallListStudents({ today: '2026-12-17', dbConn: db });
+const callsOn7 = getCallListStudents({ today: '2026-12-08', dbConn: db });
+const callsOn8 = getCallListStudents({ today: '2026-12-09', dbConn: db });
 
-check('15 jours de retard : pas dans Élèves à appeler', () => {
-  assert.ok(!callsOn16.students.find((s) => s.full_name === '__TRACK_DAY15__'));
+check('7 jours de retard : pas encore à réclamer', () => {
+  assert.ok(!callsOn7.students.find((s) => s.full_name === '__TRACK_DAY15__'));
 });
 
-check('16 jours de retard : dans Élèves à appeler', () => {
-  assert.ok(callsOn17.students.find((s) => s.full_name === '__TRACK_DAY16__'));
+check('8 jours de retard : à réclamer', () => {
+  assert.ok(callsOn8.students.find((s) => s.full_name === '__TRACK_DAY16__'));
 });
 
-check('Élève payé absent de la liste d’appels', () => {
-  assert.ok(!callsOn17.students.find((s) => s.full_name === '__TRACK_PAID__'));
+check('Élève payé absent de la liste à réclamer', () => {
+  assert.ok(!callsOn8.students.find((s) => s.full_name === '__TRACK_PAID__'));
 });
 
 console.log('\n── Enregistrement d’un paiement ──');

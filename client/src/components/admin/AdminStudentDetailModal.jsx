@@ -14,6 +14,7 @@ export default function AdminStudentDetailModal({
   showBack,
   onEdit,
   onArchive,
+  onDelete,
   onWhatsAppSubject,
   onCreateEnrollment,
   onAddSubjectToEnrollment,
@@ -161,6 +162,7 @@ export default function AdminStudentDetailModal({
         <button type="button" className="btn danger-outline" onClick={() => onArchive?.(student)}>
           Archiver
         </button>
+        {onDelete}
       </div>
     </Modal>
   );

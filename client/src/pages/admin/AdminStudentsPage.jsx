@@ -11,8 +11,10 @@ import {
 } from '../../components/shared/constants';
 import { formatDateFr } from '../../utils/whatsapp';
 import ReportActions from '../../components/shared/ReportActions';
-import { buildClassReportPath } from '../../utils/reportPdf';
+import { buildCenterReportPath, buildClassReportPath } from '../../utils/reportPdf';
 import { usePaymentRefresh } from '../../context/DataRefreshContext';
+import LoadError from '../../components/shared/LoadError';
+import DeleteStudentButton from '../../components/shared/DeleteStudentButton';
 import { CYCLE_LABELS, isIndependentLevel, levelsGroupedForSelect } from '../../utils/cycles';
 
 export default function AdminStudentsPage() {
@@ -28,6 +30,7 @@ export default function AdminStudentsPage() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [msg, setMsg] = useState(null);
   const [err, setErr] = useState(null);
+  const [loadingOverview, setLoadingOverview] = useState(true);
 
   const [detail, setDetail] = useState(null);
   const [detailContext, setDetailContext] = useState(null);
@@ -50,9 +53,21 @@ export default function AdminStudentsPage() {
   });
 
   const loadOverview = useCallback(async () => {
-    const [ov, lv] = await Promise.all([api('/students/overview'), api('/levels')]);
-    setOverview(ov);
-    setLevels(lv.levels || []);
+    setLoadingOverview(true);
+    setErr(null);
+    try {
+      const [ov, lv] = await Promise.all([api('/students/overview'), api('/levels')]);
+      if (!ov || !Array.isArray(ov.cycles)) {
+        throw new Error('Réponse élèves invalide. Réessayez ou contactez l’administrateur.');
+      }
+      setOverview(ov);
+      setLevels(lv.levels || []);
+    } catch (e) {
+      setOverview(null);
+      throw e;
+    } finally {
+      setLoadingOverview(false);
+    }
   }, []);
 
   const loadLevel = useCallback(async (levelId) => {
@@ -61,11 +76,11 @@ export default function AdminStudentsPage() {
   }, []);
 
   useEffect(() => {
-    loadOverview().catch((e) => setErr(e.message || 'Erreur'));
+    loadOverview().catch((e) => setErr(e.message || 'Impossible de charger les élèves. Réessayer.'));
   }, [loadOverview]);
 
   usePaymentRefresh(() => {
-    loadOverview().catch(() => {});
+    loadOverview().catch((e) => setErr(e.message || 'Impossible de recharger les élèves.'));
     if (selectedLevelId) loadLevel(selectedLevelId).catch(() => {});
   });
 
@@ -323,6 +338,21 @@ export default function AdminStudentsPage() {
     }
   }
 
+  function deleteStudentButton(st) {
+    return (
+      <DeleteStudentButton
+        student={st}
+        className="btn danger-outline"
+        onDeleted={async () => {
+          setDetail(null);
+          setMsg(`${st.full_name} supprimé.`);
+          await refreshAll();
+        }}
+        onError={(e) => setErr(e.message || 'Erreur')}
+      />
+    );
+  }
+
   async function archiveStudent(s) {
     if (!window.confirm(`Archiver ${s.full_name} ?`)) return;
     try {
@@ -383,6 +413,7 @@ export default function AdminStudentsPage() {
           <p className="muted page-subtitle">Vue des effectifs du centre par niveau et par classe</p>
         </div>
         <div className="topbar-actions">
+          <ReportActions apiPath={buildCenterReportPath(reportMonth)} downloadLabel="PDF du centre" />
           <button type="button" className="btn secondary" onClick={() => setImportOpen(true)}>
             Importer des élèves
           </button>
@@ -393,7 +424,7 @@ export default function AdminStudentsPage() {
       </div>
 
       <Toast type="success" message={msg} onClose={() => setMsg(null)} />
-      <Toast type="error" message={err} onClose={() => setErr(null)} />
+      {view !== 'overview' && <Toast type="error" message={err} onClose={() => setErr(null)} />}
 
       <div className="hub-search-wrap">
         <input
@@ -444,29 +475,48 @@ export default function AdminStudentsPage() {
         </nav>
       )}
 
-      {view === 'overview' && overview && (
+      {view === 'overview' && err && (
+        <LoadError
+          message={err}
+          onRetry={() =>
+            loadOverview().catch((e) => setErr(e.message || 'Impossible de charger les élèves. Réessayer.'))
+          }
+        />
+      )}
+
+      {view === 'overview' && loadingOverview && !overview && !err && (
+        <p className="muted empty-state">Chargement des élèves…</p>
+      )}
+
+      {view === 'overview' && overview && !err && (
         <>
           <div className="grid cols-4 kpi-row">
             <div className="card stat stat-hero">
               <div className="label">Élèves actifs dans le centre</div>
-              <div className="value value-xl">{overview.total_active}</div>
+              <div className="value value-xl">{overview.total_active ?? 0}</div>
             </div>
             <div className="card stat">
               <div className="label">Classes actives</div>
-              <div className="value">{overview.active_classes}</div>
+              <div className="value">{overview.active_classes ?? 0}</div>
             </div>
             <div className="card stat stat-danger">
               <div className="label">Élèves en retard</div>
-              <div className="value">{overview.overdue_count}</div>
+              <div className="value">{overview.overdue_count ?? 0}</div>
             </div>
             <div className="card stat">
               <div className="label">Nouveaux ce mois</div>
-              <div className="value">{overview.enrolled_this_month}</div>
+              <div className="value">{overview.enrolled_this_month ?? 0}</div>
             </div>
           </div>
 
+          {Number(overview.total_active) === 0 && (
+            <div className="card empty-state" style={{ marginBottom: 16 }}>
+              Aucun élève enregistré
+            </div>
+          )}
+
           <div className="hub-cycle-grid">
-            {overview.cycles.map((cycle) => (
+            {(overview.cycles || []).map((cycle) => (
               <button
                 key={cycle.id}
                 type="button"
@@ -504,13 +554,18 @@ export default function AdminStudentsPage() {
           <div className="hub-section-header">
             <h3>{levelData.level.name}</h3>
             <div className="hub-class-summary">
-              <span><strong>{levelData.summary.total}</strong> élève{levelData.summary.total !== 1 ? 's' : ''}</span>
-              <span><strong>{levelData.summary.paid}</strong> à jour</span>
-              <span className="text-danger"><strong>{levelData.summary.late + levelData.summary.watch}</strong> à surveiller</span>
+              <span><strong>{levelData.summary?.total ?? 0}</strong> élève{(levelData.summary?.total ?? 0) !== 1 ? 's' : ''}</span>
+              <span><strong>{levelData.summary?.paid ?? 0}</strong> à jour</span>
+              <span className="text-danger">
+                <strong>{(levelData.summary?.late ?? 0) + (levelData.summary?.watch ?? 0)}</strong> à surveiller
+              </span>
+              {(levelData.summary?.no_subscription ?? 0) > 0 && (
+                <span className="muted"><strong>{levelData.summary.no_subscription}</strong> sans inscription</span>
+              )}
             </div>
             <div className="report-toolbar">
               <input type="month" value={reportMonth} onChange={(e) => setReportMonth(e.target.value)} aria-label="Mois du rapport" />
-              <ReportActions apiPath={buildClassReportPath(selectedLevelId, reportMonth, 'month')} />
+              <ReportActions apiPath={buildClassReportPath(selectedLevelId, reportMonth, 'month')} downloadLabel="PDF de la classe" />
             </div>
             {(levelData.subjects?.length > 0 || levelData.teachers_count > 0) && (
               <p className="muted hub-class-meta">
@@ -556,10 +611,21 @@ export default function AdminStudentsPage() {
                     </td>
                     <td>{s.subscription_due ? formatDateFr(s.subscription_due) : '—'}</td>
                     <td>
-                      <div className="action-group">
-                        <button type="button" className="btn secondary btn-sm" onClick={() => openDetail(s.id, 'class')}>
+                      <div className="action-group student-row-actions">
+                        <button type="button" className="btn secondary" onClick={() => openDetail(s.id, 'class')}>
                           Voir
                         </button>
+                        <button
+                          type="button"
+                          className="btn secondary"
+                          onClick={() => {
+                            setEditRow({ ...s, level_id: s.level_id });
+                            setEditOpen(true);
+                          }}
+                        >
+                          Modifier
+                        </button>
+                        {deleteStudentButton(s)}
                         {!s.active_subscription_id && (
                           <button
                             type="button"
@@ -677,6 +743,7 @@ export default function AdminStudentsPage() {
             setEditOpen(true);
           }}
           onArchive={archiveStudent}
+          onDelete={detail?.student ? deleteStudentButton(detail.student) : null}
           onWhatsAppSubject={openWhatsAppSubject}
           onAddSubjectToEnrollment={handleAddSubjectToEnrollment}
           onRefreshDetail={() => detail?.student?.id && openDetail(detail.student.id, detailContext)}

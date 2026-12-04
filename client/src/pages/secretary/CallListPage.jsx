@@ -94,10 +94,9 @@ export default function CallListPage() {
     <div>
       <div className="topbar">
         <div>
-          <h2 style={{ margin: 0 }}>Élèves à appeler</h2>
+          <h2 style={{ margin: 0 }}>À réclamer</h2>
           <p className="muted page-subtitle">
-            Paiement en retard de plus de 15 jours. L’élève sort de cette liste dès que le paiement est enregistré ;
-            l’historique d’appels est conservé.
+            Retard de plus de 7 jours. Ces élèves sont à réclamer. Ils sortent de la liste dès que le mois est encaissé.
           </p>
         </div>
         <button type="button" className="btn secondary btn-sm" onClick={() => load().catch((e) => setErr(e.message))}>
@@ -109,7 +108,7 @@ export default function CallListPage() {
       <Toast type="error" message={err} onClose={() => setErr(null)} />
 
       <div className="card stat" style={{ marginBottom: 16, maxWidth: 280 }}>
-        <div className="label">À appeler</div>
+        <div className="label">À réclamer</div>
         <div className="value">{data?.count ?? rows.length}</div>
       </div>
 
@@ -131,7 +130,7 @@ export default function CallListPage() {
             {rows.length === 0 && (
               <tr>
                 <td colSpan={8} className="empty-state">
-                  Aucun élève à appeler.
+                  Aucun élève à réclamer.
                 </td>
               </tr>
             )}
@@ -174,8 +173,11 @@ export default function CallListPage() {
                       onClick={() =>
                         setPayModal({
                           subscriptionId: r.subscription_id,
+                          studentId: r.student_id,
                           studentName: r.full_name,
                           levelName: r.level_name,
+                          studentPhone: r.student_phone || '',
+                          monthlyPrice: r.total_price || r.amount_due,
                           expectedAmount: r.amount_due,
                         })
                       }
@@ -309,8 +311,11 @@ export default function CallListPage() {
           open
           onClose={() => setPayModal(null)}
           subscriptionId={payModal.subscriptionId}
+          studentId={payModal.studentId}
           studentName={payModal.studentName}
           levelName={payModal.levelName}
+          studentPhone={payModal.studentPhone}
+          monthlyPrice={payModal.monthlyPrice}
           expectedAmount={payModal.expectedAmount}
           onSuccess={async () => {
             setPayModal(null);

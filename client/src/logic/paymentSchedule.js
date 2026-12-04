@@ -3,8 +3,8 @@ import { roundMoney } from './money.js';
 /** Dernier jour de retard toléré avant que la désactivation soit proposée. */
 export const LATE_DEACTIVATION_DAYS = 7;
 
-/** Un élève entre dans « Élèves à appeler » au-delà de ce nombre de jours (15 non, 16 oui). */
-export const CALL_LIST_AFTER_DAYS = 15;
+/** Un élève est à réclamer au-delà de ce nombre de jours (7 non, 8 oui). */
+export const CALL_LIST_AFTER_DAYS = 7;
 
 const FULL_MONTH_LAST_DAY = 15;
 const HALF_MONTH_LAST_DAY = 20;
@@ -102,9 +102,15 @@ export function computeFirstPayment(enrollmentDateStr, monthlyPrice, overrideAmo
 
 export function isFirstBillingPeriod(sub) {
   if (!sub || !sub.start_date || !sub.due_date) return false;
-  const periodStart = (sub.billing_period_start || sub.start_date).slice(0, 10);
-  if (periodStart !== sub.start_date.slice(0, 10)) return false;
-  return sub.due_date.slice(0, 10) === firstOfNextMonth(sub.start_date);
+  const start = String(sub.start_date).slice(0, 10);
+  const periodRaw = String(sub.billing_period_start || sub.start_date);
+  // DB GSM : billing_period_start est souvent YYYY-MM (pas une date complète).
+  if (periodRaw.length === 7) {
+    if (periodRaw !== start.slice(0, 7)) return false;
+  } else if (periodRaw.slice(0, 10) !== start) {
+    return false;
+  }
+  return String(sub.due_date).slice(0, 10) === firstOfNextMonth(start);
 }
 
 export function expectedForCurrentPeriod(sub) {

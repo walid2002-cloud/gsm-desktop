@@ -26,6 +26,14 @@ function sumTeacherPaidInPeriod(teacherId, periodStart, periodEnd, teacherPaymen
   return s;
 }
 
+function enrollmentPayable(sub, studentsById) {
+  if (!sub) return false;
+  if (sub.status && sub.status !== 'active') return false;
+  const stu = studentsById?.[sub.student_id] || studentsById?.[Number(sub.student_id)];
+  if (stu && stu.status && stu.status !== 'active') return false;
+  return true;
+}
+
 function paymentsInPeriod(payments, periodStart, periodEnd) {
   return (payments || [])
     .filter((p) => dateInRange(p.payment_date, periodStart, periodEnd))
@@ -50,6 +58,7 @@ export function teacherPayrollSynthesis(periodStart, periodEnd, filters = {}, ct
     levels = [],
     subjects = [],
     teacherPayments = [],
+    studentsById = {},
   } = ctx;
 
   const tmap = Object.fromEntries(teachers.map((t) => [t.id, t.full_name]));
@@ -59,7 +68,7 @@ export function teacherPayrollSynthesis(periodStart, periodEnd, filters = {}, ct
 
   for (const pay of paymentsInPeriod(payments, periodStart, periodEnd)) {
     const sub = subscriptionsById[pay.subscription_id];
-    if (!sub) continue;
+    if (!enrollmentPayable(sub, studentsById)) continue;
 
     const ssRows = subscriptionSubjectsBySubId[pay.subscription_id] || [];
     const parts = breakdownPaidAmountForSubscription(ssRows, sub.total_price, pay.amount);
@@ -168,7 +177,7 @@ export function teacherPayrollDetailLines(teacherId, subjectId, levelId, periodS
   const out = [];
   for (const pay of paymentsInPeriod(payments, periodStart, periodEnd)) {
     const sub = subscriptionsById[pay.subscription_id];
-    if (!sub || Number(sub.level_id) !== Number(levelId)) continue;
+    if (!enrollmentPayable(sub, studentsById) || Number(sub.level_id) !== Number(levelId)) continue;
 
     const ssRows = subscriptionSubjectsBySubId[pay.subscription_id] || [];
     const parts = breakdownPaidAmountForSubscription(ssRows, sub.total_price, pay.amount);
@@ -214,11 +223,11 @@ function countStudentsForTeacher(teacherId, subscriptionSubjectsBySubId, subscri
 }
 
 function countPaidStudentsForTeacher(teacherId, periodStart, periodEnd, ctx) {
-  const { payments = [], subscriptionSubjectsBySubId = {}, subscriptionsById = {} } = ctx;
+  const { payments = [], subscriptionSubjectsBySubId = {}, subscriptionsById = {}, studentsById = {} } = ctx;
   const studentIds = new Set();
   for (const pay of paymentsInPeriod(payments, periodStart, periodEnd)) {
     const sub = subscriptionsById[pay.subscription_id];
-    if (!sub) continue;
+    if (!enrollmentPayable(sub, studentsById)) continue;
     const rows = subscriptionSubjectsBySubId[pay.subscription_id] || [];
     if (rows.some((r) => Number(r.teacher_id) === Number(teacherId))) {
       studentIds.add(sub.student_id);

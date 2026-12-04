@@ -242,20 +242,20 @@ check('Février n’inclut pas le 31', () => {
   assert.strictEqual(b.monthEnd, '2026-02-28');
 });
 
-console.log('\n── Retard 15 / 16 jours et plus d’un mois ──');
+console.log('\n── Retard 7 / 8 jours et plus d’un mois ──');
 
-check('Seuil d’appel = 15 jours', () => {
-  assert.strictEqual(CALL_LIST_AFTER_DAYS, 15);
+check('Seuil à réclamer = 7 jours', () => {
+  assert.strictEqual(CALL_LIST_AFTER_DAYS, 7);
 });
 
-check('Échéance 1er décembre, le 16 décembre = 15 jours → pas encore à appeler', () => {
-  assert.strictEqual(daysLate('2026-12-01', '2026-12-16'), 15);
-  assert.strictEqual(isCallListEligible('2026-12-01', '2026-12-16'), false);
+check('Échéance 1er décembre, le 8 décembre = 7 jours → pas encore à réclamer', () => {
+  assert.strictEqual(daysLate('2026-12-01', '2026-12-08'), 7);
+  assert.strictEqual(isCallListEligible('2026-12-01', '2026-12-08'), false);
 });
 
-check('Échéance 1er décembre, le 17 décembre = 16 jours → à appeler', () => {
-  assert.strictEqual(daysLate('2026-12-01', '2026-12-17'), 16);
-  assert.strictEqual(isCallListEligible('2026-12-01', '2026-12-17'), true);
+check('Échéance 1er décembre, le 9 décembre = 8 jours → à réclamer', () => {
+  assert.strictEqual(daysLate('2026-12-01', '2026-12-09'), 8);
+  assert.strictEqual(isCallListEligible('2026-12-01', '2026-12-09'), true);
 });
 
 check('Un mois pile (1er nov. → 1er déc.) n’est pas « plus d’un mois »', () => {

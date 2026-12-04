@@ -1,49 +1,55 @@
 /**
- * Imprime du HTML sans pop-up (iframe hors écran).
- * Fonctionne après un fetch async — window.open est bloqué dans ce cas.
+ * Imprime uniquement le rapport.
+ * Le navigateur imprimait toute la page quand le rapport était dans une iframe cachée.
  */
 export function printHtml(html) {
   return new Promise((resolve, reject) => {
-    const iframe = document.createElement('iframe');
-    iframe.setAttribute('title', 'Impression GSM');
-    iframe.setAttribute('aria-hidden', 'true');
-    iframe.style.cssText =
-      'position:fixed;right:0;bottom:0;width:0;height:0;border:0;opacity:0;pointer-events:none;';
-    document.body.appendChild(iframe);
+    const parsed = new DOMParser().parseFromString(html, 'text/html');
+    const styleText = [...parsed.querySelectorAll('style')].map((node) => node.textContent || '').join('\n');
+    const scoped = styleText.replace(/(^|[^\w-])body(?![\w-])/g, '$1:host');
+    const title = parsed.querySelector('title')?.textContent || 'GSM';
 
-    const win = iframe.contentWindow;
-    const doc = iframe.contentDocument;
-    if (!win || !doc) {
-      iframe.remove();
-      reject(new Error('Impression impossible.'));
-      return;
+    document.getElementById('gsm-print-host')?.remove();
+    const host = document.createElement('div');
+    host.id = 'gsm-print-host';
+    document.body.appendChild(host);
+    const shadow = host.attachShadow({ mode: 'open' });
+    shadow.innerHTML = `<style>${scoped}</style>${parsed.body?.innerHTML || ''}`;
+
+    let sheet = document.getElementById('gsm-print-style');
+    if (!sheet) {
+      sheet = document.createElement('style');
+      sheet.id = 'gsm-print-style';
+      document.head.appendChild(sheet);
     }
+    sheet.textContent = `
+      @media print {
+        body > *:not(#gsm-print-host) { display: none !important; }
+        #gsm-print-host { display: block !important; }
+      }
+    `;
 
+    const previousTitle = document.title;
     let cleaned = false;
     const cleanup = () => {
       if (cleaned) return;
       cleaned = true;
-      iframe.remove();
+      host.remove();
+      document.title = previousTitle;
+      window.removeEventListener('afterprint', cleanup);
     };
+    window.addEventListener('afterprint', cleanup);
 
-    win.addEventListener('afterprint', () => setTimeout(cleanup, 500));
-
-    doc.open();
-    doc.write(html);
-    doc.close();
-
-    const trigger = () => {
+    document.title = title;
+    setTimeout(() => {
       try {
-        win.focus();
-        win.print();
+        window.print();
         resolve();
       } catch (e) {
         cleanup();
         reject(e);
       }
-    };
-
-    setTimeout(trigger, 350);
+    }, 50);
     setTimeout(cleanup, 120000);
   });
 }

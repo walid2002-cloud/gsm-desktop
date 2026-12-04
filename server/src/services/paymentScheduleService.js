@@ -19,8 +19,8 @@ const { roundMoney } = require('./money');
 /** Dernier jour de retard toléré avant que la désactivation soit proposée. */
 const LATE_DEACTIVATION_DAYS = 7;
 
-/** Un élève entre dans « Élèves à appeler » au-delà de ce nombre de jours (15 non, 16 oui). */
-const CALL_LIST_AFTER_DAYS = 15;
+/** Un élève est à réclamer au-delà de ce nombre de jours (7 non, 8 oui). */
+const CALL_LIST_AFTER_DAYS = 7;
 
 const FULL_MONTH_LAST_DAY = 15;
 const HALF_MONTH_LAST_DAY = 20;
@@ -235,7 +235,7 @@ function daysUntilDeactivationAllowed(dueDateStr, today = todayStr()) {
   return Math.max(0, LATE_DEACTIVATION_DAYS - daysLate(dueDateStr, today));
 }
 
-/** Plus de 15 jours de retard : 15 jours exclus, 16 jours inclus. */
+/** Plus de 7 jours de retard : 7 jours exclus, 8 jours inclus. */
 function isCallListEligible(dueDateStr, today = todayStr()) {
   return daysLate(dueDateStr, today) > CALL_LIST_AFTER_DAYS;
 }

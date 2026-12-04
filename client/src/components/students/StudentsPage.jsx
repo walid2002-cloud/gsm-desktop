@@ -79,6 +79,7 @@ export default function StudentsPage({ role }) {
 
   const [subjects, setSubjects] = useState([]);
   const [subjectsLoading, setSubjectsLoading] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
 
   const emptyAddForm = () => ({
     full_name: '',
@@ -103,16 +104,20 @@ export default function StudentsPage({ role }) {
     if (q.trim()) qs.set('q', q.trim());
     if (filterLevel) qs.set('level_id', filterLevel);
     if (filterStatus) qs.set('payment_status', filterStatus);
-    const [st, lv, stt, pk] = await Promise.all([
+    const settled = await Promise.allSettled([
       api('/students?' + qs.toString()),
       api('/levels'),
       api('/students/stats'),
       api('/enrollment/pack-prices'),
     ]);
-    setRows(st.students || []);
-    setLevels(lv.levels || []);
-    setStats(stt);
-    setPacks(pk.packs || {});
+    const [stR, lvR, sttR, pkR] = settled;
+    if (stR.status === 'rejected') throw stR.reason;
+    setRows((stR.value && stR.value.students) || []);
+    setLevels(lvR.status === 'fulfilled' ? lvR.value.levels || [] : []);
+    setStats(sttR.status === 'fulfilled' ? sttR.value : null);
+    setPacks(pkR.status === 'fulfilled' ? pkR.value.packs || {} : {});
+    const softErr = [lvR, sttR, pkR].find((r) => r.status === 'rejected');
+    if (softErr) setErr(softErr.reason?.message || 'Certaines données n’ont pas pu être chargées.');
   }, [q, filterLevel, filterStatus]);
 
   useEffect(() => {
@@ -173,6 +178,7 @@ export default function StudentsPage({ role }) {
 
   async function submitEnrollment(e) {
     e.preventDefault();
+    if (submitting) return;
     setErr(null);
     setMsg(null);
     const lid = Number(addForm.level_id);
@@ -193,6 +199,7 @@ export default function StudentsPage({ role }) {
       setErr('Le prix mensuel est obligatoire.');
       return;
     }
+    setSubmitting(true);
     try {
       await api('/students/enrollment', {
         method: 'POST',
@@ -207,6 +214,7 @@ export default function StudentsPage({ role }) {
           notes: addForm.notes || null,
           subject_ids: picked.map(Number),
           total_price: Number(addForm.monthly_price),
+          monthly_price: Number(addForm.monthly_price),
           normal_reference_price: addForm.normal_reference_price ? Number(addForm.normal_reference_price) : suggestedPackPrice,
           start_date: addForm.enrollment_date,
           first_payment_override: isAdmin && addForm.first_payment_override ? Number(addForm.first_payment_override) : undefined,
@@ -216,9 +224,15 @@ export default function StudentsPage({ role }) {
       setAddOpen(false);
       setAddForm(emptyAddForm());
       setPaymentPreview(null);
-      await load();
+      try {
+        await load();
+      } catch (reloadErr) {
+        setErr(reloadErr.message || 'Inscription OK, mais rechargement de la liste échoué — actualisez.');
+      }
     } catch (e) {
       setErr(e.message || 'Erreur');
+    } finally {
+      setSubmitting(false);
     }
   }
 
@@ -487,8 +501,8 @@ export default function StudentsPage({ role }) {
               </div>
             )}
 
-            <button type="submit" className="btn" style={{ marginTop: 16 }}>
-              Valider l'inscription
+            <button type="submit" className="btn" style={{ marginTop: 16 }} disabled={submitting}>
+              {submitting ? 'Inscription…' : "Valider l'inscription"}
             </button>
           </form>
         </Modal>

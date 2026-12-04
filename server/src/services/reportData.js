@@ -9,7 +9,7 @@ const { getTeacherFullDetail, monthToPeriod, shortLevel } = require('./teacherSt
 const { breakdownPaidAmountForSubscription } = require('./revenue');
 const { formatRemunerationLabel, resolveTeacherRate, MISSING_RATE_LABEL } = require('./teacherRates');
 
-const SCHOOL_NAME = 'GSM Sidi Moumen';
+const SCHOOL_NAME = 'GSM Mohammedia';
 
 const PAY_LABEL = {
   paye: 'Payé',

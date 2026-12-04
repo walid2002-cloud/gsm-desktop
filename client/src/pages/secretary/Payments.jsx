@@ -228,11 +228,20 @@ export default function SecPayments() {
             Paiements &gt; {month} &gt; {classData.level.name}
           </div>
           <div className="grid cols-4 kpi-row">
-            <div className="card stat"><div className="label">Élèves</div><div className="value">{classData.summary.total}</div></div>
-            <div className="card stat"><div className="label">Payés</div><div className="value">{classData.summary.paid}</div></div>
-            <div className="card stat stat-warning"><div className="label">À payer</div><div className="value">{classData.summary.unpaid}</div></div>
-            <div className="card stat stat-danger"><div className="label">En retard</div><div className="value">{classData.summary.late}</div></div>
+            <div className="card stat"><div className="label">Élèves</div><div className="value">{classData.summary?.total ?? 0}</div></div>
+            <div className="card stat"><div className="label">Payés</div><div className="value">{classData.summary?.paid ?? 0}</div></div>
+            <div className="card stat stat-warning"><div className="label">À payer</div><div className="value">{classData.summary?.unpaid ?? 0}</div></div>
+            <div className="card stat stat-danger"><div className="label">En retard</div><div className="value">{classData.summary?.late ?? 0}</div></div>
           </div>
+          {(classData.summary?.no_subscription > 0 || (classData.not_enrolled || []).length > 0) && (
+            <div className="card" style={{ marginBottom: 12, borderLeft: '4px solid var(--warning, #d97706)' }}>
+              <strong>Élèves pas encore inscrits</strong>
+              <p className="muted" style={{ marginBottom: 0 }}>
+                {(classData.not_enrolled || []).map((s) => s.full_name).join(', ') || `${classData.summary.no_subscription} élève(s)`}
+                {' — '}sans matières / tarif, hors encaissement.
+              </p>
+            </div>
+          )}
 
           <div className="subjects-filter-row">
             {FILTERS.map((f) => (
@@ -300,7 +309,10 @@ export default function SecPayments() {
                           />
                         ) : null}
                       </td>
-                      <td>{st.full_name}</td>
+                      <td>
+                        <div className="student-cell-name">{st.full_name}</div>
+                        <div className="muted">{st.student_phone || 'Sans numéro'}</div>
+                      </td>
                       <td>{st.monthly_price != null ? formatMoney(st.monthly_price) : '—'}</td>
                       <td>{formatMoney(st.paid_this_month)}</td>
                       <td>
@@ -311,30 +323,23 @@ export default function SecPayments() {
                       <td>{st.subscription_due ? formatDateFr(st.subscription_due) : '—'}</td>
                       <td>
                         {canPay ? (
-                          <div className="action-group">
-                            <button
-                              type="button"
-                              className="btn btn-sm"
-                              disabled={collecting}
-                              onClick={() => collectRows([{ subscription_id: st.active_subscription_id, amount }])}
-                            >
-                              Encaisser
-                            </button>
-                            <button
-                              type="button"
-                              className="btn secondary btn-sm"
-                              onClick={() =>
-                                setPayModal({
-                                  subscriptionId: st.active_subscription_id,
-                                  studentName: st.full_name,
-                                  levelName: classData.level.name,
-                                  expectedAmount: amount,
-                                })
-                              }
-                            >
-                              Autre
-                            </button>
-                          </div>
+                          <button
+                            type="button"
+                            className="btn btn-sm"
+                            onClick={() =>
+                              setPayModal({
+                                subscriptionId: st.active_subscription_id,
+                                studentId: st.student_id || st.id,
+                                studentName: st.full_name,
+                                levelName: classData.level.name,
+                                studentPhone: st.student_phone || '',
+                                monthlyPrice: st.monthly_price,
+                                expectedAmount: amount,
+                              })
+                            }
+                          >
+                            Encaisser
+                          </button>
                         ) : (
                           <span className="muted">—</span>
                         )}
@@ -382,8 +387,11 @@ export default function SecPayments() {
           open
           onClose={() => setPayModal(null)}
           subscriptionId={payModal.subscriptionId}
+          studentId={payModal.studentId}
           studentName={payModal.studentName}
           levelName={payModal.levelName}
+          studentPhone={payModal.studentPhone}
+          monthlyPrice={payModal.monthlyPrice}
           expectedAmount={payModal.expectedAmount}
           onSuccess={refreshPaymentsView}
         />

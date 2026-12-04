@@ -111,11 +111,7 @@ const OFFICIAL_CLASSES = {
   },
   Primaire: {
     cycle: 'primaire',
-    subjects: [
-      { subject: 'Mathématiques', teacher: 'Chaymae', percentage: 50 },
-      { subject: 'Français', teacher: 'Chaymae', percentage: 50 },
-      { subject: 'Arabe', teacher: 'Chaymae', percentage: 50 },
-    ],
+    subjects: [{ subject: 'Prim', teacher: 'Chaymae', percentage: 50 }],
   },
   Communication: {
     cycle: 'independant',

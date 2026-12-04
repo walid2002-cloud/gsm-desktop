@@ -63,7 +63,7 @@ export default function PrintReportButton({
       {done && (
         <span className="report-actions-success">
           {done.startsWith('web:')
-            ? 'Dans la boîte d’impression, choisissez Enregistrer en PDF.'
+            ? 'Le rapport est dans le nouvel onglet. Enregistrez cet onglet en PDF.'
             : `PDF enregistré : ${fileNameOf(done)}`}
           {!done.startsWith('web:') && (
             <>

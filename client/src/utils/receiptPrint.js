@@ -18,7 +18,7 @@ export async function printReceipt(paymentId) {
   h2 { margin: 0 0 16px; }
 </style>
 </head><body>
-    <h2>${escapeHtml(r.schoolName || 'GSM Sidi Moumen')}</h2>
+    <h2>${escapeHtml(r.schoolName || 'GSM Mohammedia')}</h2>
     <p><strong>Reçu N°</strong> ${escapeHtml(r.receipt_number)}</p>
     <p><strong>Élève :</strong> ${escapeHtml(r.student)}</p>
     <p><strong>Niveau :</strong> ${escapeHtml(r.level)}</p>

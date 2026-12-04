@@ -289,23 +289,23 @@ function buildSubjectWhatsApp(studentId, subjectId, mode = 'propose') {
   if (mode === 'repropose' || subject.status === STATUS.STOPPED) {
     text = `Bonjour ${analysis.student.full_name} 👋
 
-Tu avais suivi ${subject.name} chez GSM Sidi Moumen.
+Tu avais suivi ${subject.name} chez GSM Mohammedia.
 
 Tu suis actuellement ${currentList}.
 
 Si tu souhaites reprendre ${subject.name}, nous pouvons te proposer une formule adaptée pour ton niveau ${analysis.level_name}.
 
-GSM Sidi Moumen`;
+GSM Mohammedia`;
   } else {
     text = `Bonjour ${analysis.student.full_name} 👋
 
-Tu suis actuellement ${currentList} chez GSM Sidi Moumen.
+Tu suis actuellement ${currentList} chez GSM Mohammedia.
 
 Pour ton niveau ${analysis.level_name}, nous proposons également ${subject.name}.
 
 Si tu souhaites l'ajouter à ton programme, nous pouvons te proposer une formule adaptée.
 
-GSM Sidi Moumen`;
+GSM Mohammedia`;
   }
 
   return {

@@ -22,13 +22,25 @@ export default function SecDashboard() {
 
   const loadDashboard = useCallback(async () => {
     setErr(null);
-    const [dash, overdueRes, todayRes] = await Promise.all([
+    const [dashR, overdueR, todayR] = await Promise.allSettled([
       api('/dashboard'),
       api('/alerts?status=overdue'),
       api('/alerts?status=due_today'),
     ]);
-    setD(dash);
-    setTodayTasks([...(overdueRes.alerts || []), ...(todayRes.alerts || [])]);
+    if (dashR.status !== 'fulfilled') {
+      setD(null);
+      throw dashR.reason || new Error('Impossible de charger l’accueil.');
+    }
+    setD(dashR.value);
+    const overdueRes = overdueR.status === 'fulfilled' ? overdueR.value : {};
+    const todayRes = todayR.status === 'fulfilled' ? todayR.value : {};
+    setTodayTasks([
+      ...(overdueRes.alerts || overdueRes.items || overdueRes.overdue || []),
+      ...(todayRes.alerts || todayRes.items || []),
+    ]);
+    if (overdueR.status === 'rejected' || todayR.status === 'rejected') {
+      setErr('Certaines alertes n’ont pas pu être chargées.');
+    }
   }, []);
 
   useEffect(() => {
@@ -86,7 +98,7 @@ export default function SecDashboard() {
       {err && <LoadError message={err} onRetry={() => loadDashboard().catch((e) => setErr(e.message))} />}
 
       <div className="grid cols-5 kpi-row">
-        <div className="card stat"><div className="label">Élèves actifs</div><div className="value">{d?.activeStudents ?? '—'}</div></div>
+        <div className="card stat"><div className="label">Élèves actifs</div><div className="value">{d == null ? '—' : (d.activeStudents ?? 0)}</div></div>
         <button type="button" className="card stat stat-clickable" onClick={() => nav('/sec/paiements')}>
           <div className="label">Paiements aujourd&apos;hui</div>
           <div className="value">{d?.paymentsTodayCount ?? 0}</div>
@@ -103,7 +115,7 @@ export default function SecDashboard() {
           <span className="stat-click-hint">Voir la liste</span>
         </button>
         <button type="button" className="card stat stat-danger stat-clickable" onClick={() => nav('/sec/alertes')}>
-          <div className="label">En retard</div>
+          <div className="label">À réclamer</div>
           <div className="value">{d?.lateCount ?? 0}</div>
           <span className="stat-click-hint">Voir la liste</span>
         </button>
@@ -153,7 +165,7 @@ export default function SecDashboard() {
                   />
                   <span>
                     <strong>{a.full_name}</strong> — {formatLevelShort(a.level_name)} — {formatMoney(amount)}
-                    {a.alertStatus === 'late' && ' — en retard'}
+                    {a.alertStatus === 'late' && ' — à réclamer'}
                     {a.payment_status === 'partiel' && ' — partiel'}
                   </span>
                 </label>
@@ -161,23 +173,18 @@ export default function SecDashboard() {
                   <button
                     type="button"
                     className="btn btn-sm"
-                    disabled={collecting}
-                    onClick={() => collectRows([{ subscription_id: a.subscription_id, amount }])}
-                  >
-                    Encaisser
-                  </button>
-                  <button
-                    type="button"
-                    className="btn secondary btn-sm"
                     onClick={() =>
                       setPayModal({
                         subscriptionId: a.subscription_id,
+                        studentId: a.student_id,
                         studentName: a.full_name,
+                        studentPhone: a.student_phone || a.phone || '',
+                        monthlyPrice: a.total_price || amount,
                         expectedAmount: amount,
                       })
                     }
                   >
-                    Autre montant
+                    Encaisser
                   </button>
                 </div>
               </li>
@@ -197,7 +204,10 @@ export default function SecDashboard() {
           open
           onClose={() => setPayModal(null)}
           subscriptionId={payModal.subscriptionId}
+          studentId={payModal.studentId}
           studentName={payModal.studentName}
+          studentPhone={payModal.studentPhone}
+          monthlyPrice={payModal.monthlyPrice}
           expectedAmount={payModal.expectedAmount}
           onSuccess={loadDashboard}
         />

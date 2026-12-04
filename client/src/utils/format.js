@@ -3,6 +3,14 @@ export function formatMoney(amount) {
   return `${n.toLocaleString('fr-FR')} DH`;
 }
 
+/** Garde les centimes pour qu’un total soit la somme des lignes affichées. */
+export function formatMoneyExact(amount) {
+  const x = Number(amount);
+  const n = Number.isFinite(x) ? Math.round(x * 100) / 100 : 0;
+  const digits = Number.isInteger(n) ? 0 : 2;
+  return `${n.toLocaleString('fr-FR', { minimumFractionDigits: digits, maximumFractionDigits: 2 })} DH`;
+}
+
 export function formatPercent(value) {
   const n = Math.round(Number(value) || 0);
   return `${n} %`;

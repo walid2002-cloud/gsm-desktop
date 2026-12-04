@@ -238,7 +238,7 @@ function wrapReport(title, bodyHtml, { landscape = false } = {}) {
   ${bodyHtml}
   <div class="report-footer">
     <span>${esc(title)} — Généré le ${generated}</span>
-    <span>GSM Sidi Moumen</span>
+    <span>GSM Mohammedia</span>
   </div>
 </body>
 </html>`;

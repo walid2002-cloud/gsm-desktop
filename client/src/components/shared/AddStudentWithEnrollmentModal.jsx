@@ -205,7 +205,7 @@ export default function AddStudentWithEnrollmentModal({
           <p><strong>{success.full_name}</strong></p>
           <p className="muted">{shortLevel}</p>
           <p>{subjLabel}</p>
-          <p><strong>{Math.round(success.monthly_price)} DH / mois</strong></p>
+          <p><strong>{Math.round(Number(success.monthly_price) || 0)} DH / mois</strong></p>
           <hr className="preview-divider" />
           <p>Premier paiement encaissé : <strong>{paidAmount} DH</strong></p>
           {success.next_due_date && (
@@ -374,7 +374,7 @@ export default function AddStudentWithEnrollmentModal({
             <p>Matières : {subjectNames.join(', ')}</p>
             <p>Prix mensuel : <strong>{Math.round(Number(form.monthly_price))} DH</strong></p>
             <hr className="preview-divider" />
-            <p>À encaisser maintenant : <strong>{Math.round(preview.amountDueToday)} DH</strong></p>
+            <p>À encaisser maintenant : <strong>{Math.round(Number(preview.amountDueToday) || 0)} DH</strong></p>
             <p>Prochaine échéance : <strong>{formatDateFr(preview.nextDueDate)}</strong></p>
             <p className="muted field-hint">Ce montant sera enregistré automatiquement à la validation.</p>
           </div>

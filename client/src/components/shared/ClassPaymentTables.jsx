@@ -1,6 +1,11 @@
 import React from 'react';
 import { formatDateFr } from '../../utils/whatsapp';
-import { formatMoney } from '../../utils/format';
+import { formatMoney, formatMoneyExact } from '../../utils/format';
+
+function phoneLine(st) {
+  const phone = st.phone || st.student_phone;
+  return <div className="muted">{phone || 'Sans numéro'}</div>;
+}
 
 function Empty({ colSpan, children }) {
   return (
@@ -16,9 +21,13 @@ export default function ClassPaymentTables({
   paid = [],
   unpaid = [],
   overdue = [],
+  renderPaidActions,
   renderUnpaidActions,
   renderOverdueActions,
+  renderNameExtra,
+  showTeacherShare = false,
 }) {
+  const money = showTeacherShare ? formatMoneyExact : formatMoney;
   return (
     <div className="payment-tracking">
       <section className="payment-tracking-section">
@@ -29,16 +38,26 @@ export default function ClassPaymentTables({
               <tr>
                 <th>Nom</th>
                 <th>Montant payé</th>
+                {showTeacherShare ? <th>Part professeur</th> : null}
                 <th>Date du paiement</th>
+                {renderPaidActions ? <th>Action</th> : null}
               </tr>
             </thead>
             <tbody>
-              {paid.length === 0 && <Empty colSpan={3}>Aucun paiement pour ce mois.</Empty>}
+              {paid.length === 0 && (
+                <Empty colSpan={(showTeacherShare ? 4 : 3) + (renderPaidActions ? 1 : 0)}>Aucun paiement pour ce mois.</Empty>
+              )}
               {paid.map((st) => (
                 <tr key={st.student_id || st.full_name}>
-                  <td>{st.full_name}</td>
-                  <td>{formatMoney(st.paid_amount ?? st.paid_this_month)}</td>
+                  <td>
+                    <div className="student-cell-name">{st.full_name}</div>
+                    {phoneLine(st)}
+                    {renderNameExtra ? renderNameExtra(st) : null}
+                  </td>
+                  <td>{money(st.paid_amount ?? st.paid_this_month)}</td>
+                  {showTeacherShare ? <td>{money(st.teacher_share)}</td> : null}
                   <td>{st.payment_date ? formatDateFr(st.payment_date) : '—'}</td>
+                  {renderPaidActions ? <td>{renderPaidActions(st)}</td> : null}
                 </tr>
               ))}
             </tbody>
@@ -64,8 +83,12 @@ export default function ClassPaymentTables({
               )}
               {unpaid.map((st) => (
                 <tr key={st.student_id || st.full_name}>
-                  <td>{st.full_name}</td>
-                  <td>{formatMoney(st.amount_due ?? st.remaining_this_month)}</td>
+                  <td>
+                    <div className="student-cell-name">{st.full_name}</div>
+                    {phoneLine(st)}
+                    {renderNameExtra ? renderNameExtra(st) : null}
+                  </td>
+                  <td>{money(st.amount_due ?? st.remaining_this_month)}</td>
                   <td>{st.due_date ? formatDateFr(st.due_date) : '—'}</td>
                   {renderUnpaidActions ? <td>{renderUnpaidActions(st)}</td> : null}
                 </tr>
@@ -94,8 +117,12 @@ export default function ClassPaymentTables({
               )}
               {overdue.map((st) => (
                 <tr key={st.student_id || st.full_name} className="row-late">
-                  <td>{st.full_name}</td>
-                  <td>{formatMoney(st.amount_due ?? st.remaining_this_month)}</td>
+                  <td>
+                    <div className="student-cell-name">{st.full_name}</div>
+                    {phoneLine(st)}
+                    {renderNameExtra ? renderNameExtra(st) : null}
+                  </td>
+                  <td>{money(st.amount_due ?? st.remaining_this_month)}</td>
                   <td>{st.due_date ? formatDateFr(st.due_date) : '—'}</td>
                   <td>
                     {st.days_late || 0} jour{(st.days_late || 0) > 1 ? 's' : ''}

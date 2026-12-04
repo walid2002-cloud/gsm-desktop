@@ -4,6 +4,7 @@ import Modal from '../../components/shared/Modal';
 import { useDataRefresh } from '../../context/DataRefreshContext';
 import PrintReportButton from '../../components/shared/PrintReportButton';
 import { buildTeacherReportPath } from '../../utils/reportPdf';
+import { formatMoneyExact as formatMoney } from '../../utils/format';
 
 const PAY_STATUS = {
   paye: { label: 'Payé', className: 'success' },
@@ -86,7 +87,7 @@ export default function TeachersPayTab({ onOpenTeacher, initialMonth }) {
       {stats && (
         <div className="grid cols-4 kpi-row">
           <div className="card stat"><div className="label">Professeurs actifs</div><div className="value">{stats.active_teachers}</div></div>
-          <div className="card stat stat-warning"><div className="label">Total à payer</div><div className="value">{Math.round(stats.total_to_pay)} DH</div></div>
+          <div className="card stat stat-warning"><div className="label">Total à payer</div><div className="value">{formatMoney(stats.total_to_pay)}</div></div>
           <div className="card stat"><div className="label">Déjà payés</div><div className="value">{stats.teachers_paid}</div></div>
           <div className="card stat stat-danger"><div className="label">Restant à régler</div><div className="value">{stats.teachers_remaining}</div></div>
         </div>
@@ -114,10 +115,10 @@ export default function TeachersPayTab({ onOpenTeacher, initialMonth }) {
                 <tr key={r.teacher_id}>
                   <td>{r.teacher_name}</td>
                   <td>{r.student_count}</td>
-                  <td>{Math.round(r.collected)} DH</td>
-                  <td>{Math.round(r.teacher_share)} DH</td>
-                  <td>{Math.round(r.paid)} DH</td>
-                  <td>{Math.round(r.balance)} DH</td>
+                  <td>{formatMoney(r.collected)}</td>
+                  <td>{formatMoney(r.teacher_share)}</td>
+                  <td>{formatMoney(r.paid)}</td>
+                  <td>{formatMoney(r.balance)}</td>
                   <td><span className={`badge ${st.className}`}>{st.label}</span></td>
                   <td>
                     <div className="action-group">
@@ -142,9 +143,9 @@ export default function TeachersPayTab({ onOpenTeacher, initialMonth }) {
           <div className="payment-summary">
             <p><strong>Professeur :</strong> {payModal.teacher_name}</p>
             <p><strong>Mois :</strong> {formatMonthLabel(month)}</p>
-            <p><strong>Montant dû :</strong> {Math.round(payModal.teacher_share)} DH</p>
-            <p><strong>Déjà payé :</strong> {Math.round(payModal.paid)} DH</p>
-            <p><strong>Reste :</strong> {Math.round(payModal.balance)} DH</p>
+            <p><strong>Montant dû :</strong> {formatMoney(payModal.teacher_share)}</p>
+            <p><strong>Déjà payé :</strong> {formatMoney(payModal.paid)}</p>
+            <p><strong>Reste :</strong> {formatMoney(payModal.balance)}</p>
           </div>
           <form onSubmit={confirmPay}>
             <div className="field">

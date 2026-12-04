@@ -4,8 +4,9 @@ import { api } from '../../api/client';
 import ReportActions from '../../components/shared/ReportActions';
 import { buildClassReportPath } from '../../utils/reportPdf';
 import { usePaymentRefresh } from '../../context/DataRefreshContext';
-import { formatMoney } from '../../utils/format';
+import { formatMoney, formatMoneyExact } from '../../utils/format';
 import ClassPaymentTables from '../../components/shared/ClassPaymentTables';
+import DeleteStudentButton from '../../components/shared/DeleteStudentButton';
 import { levelsGroupedForSelect } from '../../utils/cycles';
 
 export default function AdmClassAnalytics() {
@@ -35,6 +36,23 @@ export default function AdmClassAnalytics() {
       .then(setData)
       .catch(() => {});
   });
+
+  async function reloadClass() {
+    if (!levelId) return;
+    const next = await api(`/class-analytics/synthesis?level_id=${levelId}&month=${month}`);
+    setData(next);
+    setSelectedSubject(null);
+  }
+
+  function deleteStudentButton(st) {
+    return (
+      <DeleteStudentButton
+        student={st}
+        onDeleted={reloadClass}
+        onError={(e) => setErr(e.message || 'Erreur')}
+      />
+    );
+  }
 
   const s = data?.summary;
 
@@ -99,10 +117,10 @@ export default function AdmClassAnalytics() {
               <div className="card stat"><div className="label">Ont payé</div><div className="value">{s.paid_students}</div></div>
               <div className="card stat"><div className="label">Pas encore payé</div><div className="value">{s.unpaid_current ?? s.unpaid_students}</div></div>
               <div className="card stat"><div className="label">Retard &gt; 1 mois</div><div className="value">{s.overdue_over_month ?? s.late_students}</div></div>
-              <div className="card stat"><div className="label">Taux encaissement</div><div className="value">{s.collection_rate} %</div></div>
+              <div className="card stat"><div className="label">Taux encaissement</div><div className="value">{Math.round(Number(s.collection_rate) || 0)} %</div></div>
               <div className="card stat"><div className="label">Encaissé</div><div className="value">{formatMoney(s.collected_total)}</div></div>
-              <div className="card stat"><div className="label">Part profs</div><div className="value">{formatMoney(s.teacher_share_total)}</div></div>
-              <div className="card stat"><div className="label">Part GSM</div><div className="value">{formatMoney(s.school_share_total)}</div></div>
+              <div className="card stat"><div className="label">Part profs</div><div className="value">{formatMoneyExact(s.teacher_share_total)}</div></div>
+              <div className="card stat"><div className="label">Part GSM</div><div className="value">{formatMoneyExact(s.school_share_total)}</div></div>
               <div className="card stat"><div className="label">À encaisser</div><div className="value">{formatMoney(s.remaining_total)}</div></div>
             </div>
           </div>
@@ -111,6 +129,9 @@ export default function AdmClassAnalytics() {
             paid={data.payment_lists?.paid || []}
             unpaid={data.payment_lists?.unpaid || []}
             overdue={data.payment_lists?.overdue_over_month || []}
+            renderPaidActions={deleteStudentButton}
+            renderUnpaidActions={deleteStudentButton}
+            renderOverdueActions={deleteStudentButton}
           />
 
           <div className="grid cols-2">
@@ -128,17 +149,17 @@ export default function AdmClassAnalytics() {
                       )}
                     </p>
                   </div>
-                  <span className="badge">{sub.collection_rate}%</span>
+                  <span className="badge">{Math.round(Number(sub.collection_rate) || 0)}%</span>
                 </div>
                 <div className="progress-bar" style={{ margin: '12px 0' }}>
-                  <div className="progress-fill" style={{ width: `${Math.min(100, sub.collection_rate)}%` }} />
+                  <div className="progress-fill" style={{ width: `${Math.min(100, Math.round(Number(sub.collection_rate) || 0))}%` }} />
                 </div>
                 <div className="grid cols-2" style={{ fontSize: 14 }}>
                   <div>{sub.enrolled_count} inscrits · {sub.paid_count} payés ce mois</div>
-                  <div style={{ textAlign: 'right' }}>{formatMoney(sub.collected_amount)} / {formatMoney(sub.expected_amount)}</div>
+                  <div style={{ textAlign: 'right' }}>{formatMoneyExact(sub.collected_amount)} / {formatMoneyExact(sub.expected_amount)}</div>
                 </div>
                 <div className="muted" style={{ fontSize: 13, marginTop: 8 }}>
-                  Dû au prof : <strong>{formatMoney(sub.teacher_due ?? sub.teacher_share)}</strong> · Part GSM : {formatMoney(sub.school_share)}
+                  Dû au prof : <strong>{formatMoneyExact(sub.teacher_due ?? sub.teacher_share)}</strong> · Part GSM : {formatMoneyExact(sub.school_share)}
                 </div>
               </div>
             ))}
@@ -157,6 +178,9 @@ export default function AdmClassAnalytics() {
               paid={selectedSubject.payment_lists?.paid || []}
               unpaid={selectedSubject.payment_lists?.unpaid || []}
               overdue={selectedSubject.payment_lists?.overdue_over_month || []}
+              renderPaidActions={deleteStudentButton}
+              renderUnpaidActions={deleteStudentButton}
+              renderOverdueActions={deleteStudentButton}
             />
             <button type="button" className="btn secondary" onClick={() => setSelectedSubject(null)}>Fermer</button>
           </div>
