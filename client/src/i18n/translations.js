@@ -1,5 +1,5 @@
 const fr = {
-  appName: 'GSM',
+  appName: 'GSM Mohammedia',
   loginTitle: 'Connexion centre de soutien',
   username: "Nom d'utilisateur",
   email: 'E-mail',
@@ -159,7 +159,7 @@ const fr = {
 };
 
 const ar = {
-  appName: 'GSM',
+  appName: 'GSM Mohammedia',
   loginTitle: 'تسجيل الدخول — مركز الدعم',
   username: 'اسم المستخدم',
   email: 'البريد الإلكتروني',

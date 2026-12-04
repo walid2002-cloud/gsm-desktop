@@ -38,7 +38,7 @@ export default function Login() {
         <div className="login-brand">
           <Logo size={72} />
           <div>
-            <div className="login-brand-name">GSM</div>
+            <div className="login-brand-name">GSM Mohammedia</div>
             <div className="muted">{t('loginTitle')}</div>
           </div>
         </div>

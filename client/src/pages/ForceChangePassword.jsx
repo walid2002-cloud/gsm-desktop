@@ -49,7 +49,7 @@ export default function ForceChangePassword() {
         <div className="login-brand">
           <Logo size={72} />
           <div>
-            <div className="login-brand-name">GSM</div>
+            <div className="login-brand-name">GSM Mohammedia</div>
             <div className="muted">{t('changePasswordTitle')}</div>
           </div>
         </div>

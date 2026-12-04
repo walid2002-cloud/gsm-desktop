@@ -55,14 +55,14 @@ export default function AdminShell({ links, title, subtitle, variant }) {
           {alertCount > 0 && <span className="nav-badge">{alertCount}</span>}
         </button>
         <Logo size={28} />
-        <span className="mobile-topbar-title">GSM · {title}</span>
+        <span className="mobile-topbar-title">GSM Mohammedia · {title}</span>
       </header>
       {menuOpen && <div className="mobile-backdrop" onClick={() => setMenuOpen(false)} />}
       <aside className="sidebar">
         <div className="brand">
           <Logo size={36} />
           <span className="brand-text">
-            GSM
+            GSM Mohammedia
             <small>{title}</small>
           </span>
         </div>
