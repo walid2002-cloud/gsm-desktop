@@ -1153,7 +1153,9 @@ export async function supabaseApi(path, options = {}) {
   }
   if (pathname === '/students/overview') {
     const user = await meRole();
-    if (user.role !== 'ADMIN') errFrom({ message: 'Réservé aux administrateurs', code: '42501' });
+    if (user.role !== 'ADMIN' && user.role !== 'ASSOCIE') {
+      errFrom({ message: 'Réservé aux administrateurs', code: '42501' });
+    }
     return buildStudentsOverviewPayload();
   }
   if (pathname.startsWith('/students/level/')) {

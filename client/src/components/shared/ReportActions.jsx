@@ -47,10 +47,10 @@ export default function ReportActions({ apiPath, fileName, downloadLabel = 'Tél
 
   return (
     <div className="report-actions">
-      <button type="button" className="btn secondary btn-sm" disabled={generating} onClick={handleDownloadPdf}>
+      <button type="button" className="btn secondary btn-sm allow-readonly" disabled={generating} onClick={handleDownloadPdf}>
         {generating ? 'Génération…' : downloadLabel}
       </button>
-      <button type="button" className="btn secondary btn-sm" disabled={printing} onClick={handlePrint}>
+      <button type="button" className="btn secondary btn-sm allow-readonly" disabled={printing} onClick={handlePrint}>
         {printing ? 'Préparation…' : 'Imprimer'}
       </button>
 

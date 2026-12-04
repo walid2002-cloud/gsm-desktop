@@ -83,9 +83,11 @@ export default function AdminStudentDetailModal({
         ) : (
           <>
             <p className="muted">Pas encore inscrit.</p>
-            <button type="button" className="btn btn-sm" onClick={() => onCreateEnrollment?.(student)}>
-              Créer inscription
-            </button>
+            {onCreateEnrollment && (
+              <button type="button" className="btn btn-sm" onClick={() => onCreateEnrollment(student)}>
+                Créer inscription
+              </button>
+            )}
           </>
         )}
       </section>
@@ -156,12 +158,16 @@ export default function AdminStudentDetailModal({
 
       <div className="profile-footer">
         <ReportActions apiPath={buildStudentReportPath(student.id)} />
-        <button type="button" className="btn secondary" onClick={() => onEdit?.(student)}>
-          Modifier élève
-        </button>
-        <button type="button" className="btn danger-outline" onClick={() => onArchive?.(student)}>
-          Archiver
-        </button>
+        {onEdit && (
+          <button type="button" className="btn secondary" onClick={() => onEdit(student)}>
+            Modifier élève
+          </button>
+        )}
+        {onArchive && (
+          <button type="button" className="btn danger-outline" onClick={() => onArchive(student)}>
+            Archiver
+          </button>
+        )}
         {onDelete}
       </div>
     </Modal>

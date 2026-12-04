@@ -16,8 +16,18 @@ import { usePaymentRefresh } from '../../context/DataRefreshContext';
 import LoadError from '../../components/shared/LoadError';
 import DeleteStudentButton from '../../components/shared/DeleteStudentButton';
 import { CYCLE_LABELS, isIndependentLevel, levelsGroupedForSelect } from '../../utils/cycles';
+import { useAuth } from '../../auth/AuthContext';
+
+function monthTitle(ym) {
+  const [y, m] = String(ym || '').split('-');
+  if (!y || !m) return 'Mois';
+  const name = new Date(Number(y), Number(m) - 1, 1).toLocaleDateString('fr-FR', { month: 'long' });
+  return name.charAt(0).toUpperCase() + name.slice(1);
+}
 
 export default function AdminStudentsPage() {
+  const { user } = useAuth();
+  const readOnly = user?.role === 'ASSOCIE';
   const [view, setView] = useState('overview');
   const [selectedCycle, setSelectedCycle] = useState(null);
   const [selectedLevelId, setSelectedLevelId] = useState(null);
@@ -70,8 +80,9 @@ export default function AdminStudentsPage() {
     }
   }, []);
 
-  const loadLevel = useCallback(async (levelId) => {
-    const data = await api(`/students/level/${levelId}`);
+  const loadLevel = useCallback(async (levelId, month) => {
+    const m = month || new Date().toISOString().slice(0, 7);
+    const data = await api(`/students/level/${levelId}?month=${encodeURIComponent(m)}`);
     setLevelData(data);
   }, []);
 
@@ -79,16 +90,30 @@ export default function AdminStudentsPage() {
     loadOverview().catch((e) => setErr(e.message || 'Impossible de charger les élèves. Réessayer.'));
   }, [loadOverview]);
 
+  const classChips = useMemo(
+    () => (overview?.cycles || []).flatMap((cycle) => cycle.levels || []),
+    [overview]
+  );
+
+  useEffect(() => {
+    if (!readOnly || !overview || selectedLevelId) return;
+    const first = classChips.find((level) => level.student_count > 0) || classChips[0];
+    if (first) {
+      setView('class');
+      setSelectedLevelId(first.id);
+    }
+  }, [readOnly, overview, selectedLevelId, classChips]);
+
   usePaymentRefresh(() => {
     loadOverview().catch((e) => setErr(e.message || 'Impossible de recharger les élèves.'));
-    if (selectedLevelId) loadLevel(selectedLevelId).catch(() => {});
+    if (selectedLevelId) loadLevel(selectedLevelId, reportMonth).catch(() => {});
   });
 
   useEffect(() => {
     if (view === 'class' && selectedLevelId) {
-      loadLevel(selectedLevelId).catch((e) => setErr(e.message || 'Erreur'));
+      loadLevel(selectedLevelId, reportMonth).catch((e) => setErr(e.message || 'Erreur'));
     }
-  }, [view, selectedLevelId, loadLevel]);
+  }, [view, selectedLevelId, loadLevel, reportMonth]);
 
   useEffect(() => {
     if (view === 'class' && levelData?.level?.cycle) {
@@ -207,7 +232,7 @@ export default function AdminStudentsPage() {
   }
 
   const showBackButton = Boolean(
-    detail || enrollStudent || editOpen || addOpen || view === 'cycle' || view === 'class'
+    detail || enrollStudent || editOpen || addOpen || (!readOnly && (view === 'cycle' || view === 'class'))
   );
 
   const backAriaLabel = useMemo(() => {
@@ -226,7 +251,7 @@ export default function AdminStudentsPage() {
 
   async function refreshAll() {
     await loadOverview();
-    if (selectedLevelId) await loadLevel(selectedLevelId);
+    if (selectedLevelId) await loadLevel(selectedLevelId, reportMonth);
   }
 
   /** Ouverture directe d'une fiche depuis un lien externe (`?student=<id>`). */
@@ -414,12 +439,16 @@ export default function AdminStudentsPage() {
         </div>
         <div className="topbar-actions">
           <ReportActions apiPath={buildCenterReportPath(reportMonth)} downloadLabel="PDF du centre" />
-          <button type="button" className="btn secondary" onClick={() => setImportOpen(true)}>
-            Importer des élèves
-          </button>
-          <button type="button" className="btn btn-lg" onClick={() => setAddOpen(true)}>
-            Ajouter élève
-          </button>
+          {!readOnly && (
+            <>
+              <button type="button" className="btn secondary" onClick={() => setImportOpen(true)}>
+                Importer des élèves
+              </button>
+              <button type="button" className="btn btn-lg" onClick={() => setAddOpen(true)}>
+                Ajouter élève
+              </button>
+            </>
+          )}
         </div>
       </div>
 
@@ -458,7 +487,7 @@ export default function AdminStudentsPage() {
         </div>
       )}
 
-      {breadcrumb.length > 1 && (
+      {!readOnly && breadcrumb.length > 1 && (
         <nav className="breadcrumb" aria-label="Fil d'Ariane">
           {breadcrumb.map((crumb, i) => (
             <span key={crumb.label}>
@@ -488,7 +517,7 @@ export default function AdminStudentsPage() {
         <p className="muted empty-state">Chargement des élèves…</p>
       )}
 
-      {view === 'overview' && overview && !err && (
+      {view === 'overview' && overview && !err && !readOnly && (
         <>
           <div className="grid cols-4 kpi-row">
             <div className="card stat stat-hero">
@@ -549,6 +578,21 @@ export default function AdminStudentsPage() {
         </>
       )}
 
+      {readOnly && overview && (
+        <div className="filters-bar card" style={{ marginBottom: 12 }}>
+          {classChips.map((level) => (
+            <button
+              key={level.id}
+              type="button"
+              className={`btn btn-sm allow-readonly ${Number(selectedLevelId) === Number(level.id) ? '' : 'secondary'}`}
+              onClick={() => goClass(level.id)}
+            >
+              {level.name} {level.student_count}
+            </button>
+          ))}
+        </div>
+      )}
+
       {view === 'class' && levelData && (
         <>
           <div className="hub-section-header">
@@ -576,57 +620,79 @@ export default function AdminStudentsPage() {
           </div>
 
           <div className="filters-bar card">
-            <button type="button" className={`btn btn-sm ${!payFilter ? '' : 'secondary'}`} onClick={() => setPayFilter('')}>Tous</button>
-            <button type="button" className={`btn btn-sm ${payFilter === 'paye' ? '' : 'secondary'}`} onClick={() => setPayFilter('paye')}>Payés</button>
-            <button type="button" className={`btn btn-sm ${payFilter === 'late' ? '' : 'secondary'}`} onClick={() => setPayFilter('late')}>En retard</button>
+            <button type="button" className={`btn btn-sm allow-readonly ${!payFilter ? '' : 'secondary'}`} onClick={() => setPayFilter('')}>Tous</button>
+            <button type="button" className={`btn btn-sm allow-readonly ${payFilter === 'paye' ? '' : 'secondary'}`} onClick={() => setPayFilter('paye')}>Payés</button>
+            <button type="button" className={`btn btn-sm allow-readonly ${payFilter === 'late' ? '' : 'secondary'}`} onClick={() => setPayFilter('late')}>En retard</button>
           </div>
 
           <div className="card table-card" ref={listScrollRef} style={{ maxHeight: '60vh', overflow: 'auto' }}>
             <table className="table table-simple">
               <thead>
                 <tr>
-                  <th>Nom</th>
-                  <th>Matières</th>
-                  <th>Statut paiement</th>
-                  <th>Prochaine échéance</th>
+                  <th>Élève</th>
+                  {readOnly && <th>{monthTitle(reportMonth)}</th>}
+                  {!readOnly && <th>Matières</th>}
+                  {!readOnly && <th>Statut paiement</th>}
+                  {readOnly && <th>Tél. élève</th>}
+                  {readOnly && <th>Tél. parent</th>}
+                  {!readOnly && <th>Prochaine échéance</th>}
                   <th>Action</th>
                 </tr>
               </thead>
               <tbody>
                 {filteredStudents.length === 0 && (
-                  <tr><td colSpan={5} className="empty-state">Aucun élève dans cette classe.</td></tr>
+                  <tr><td colSpan={readOnly ? 5 : 5} className="empty-state">Aucun élève dans cette classe.</td></tr>
                 )}
                 {filteredStudents.map((s) => (
                   <tr key={s.id}>
                     <td>{s.full_name}</td>
-                    <td>{s.subject_names || (s.active_subscription_id ? '—' : 'Pas encore inscrit')}</td>
-                    <td>
-                      {!s.active_subscription_id ? (
-                        <span className="badge warning">Non inscrit</span>
-                      ) : (
-                        <span className={`badge ${badgeClassForPayment(s.subscription_payment_status)}`}>
-                          {PAY_LABEL[s.subscription_payment_status] || s.subscription_payment_status}
-                        </span>
-                      )}
-                    </td>
-                    <td>{s.subscription_due ? formatDateFr(s.subscription_due) : '—'}</td>
+                    {readOnly && (
+                      <td>
+                        {!s.active_subscription_id ? (
+                          <span className="badge warning">Non inscrit</span>
+                        ) : (
+                          <span className={`badge ${badgeClassForPayment(s.subscription_payment_status)}`}>
+                            {PAY_LABEL[s.subscription_payment_status] || s.subscription_payment_status}
+                          </span>
+                        )}
+                      </td>
+                    )}
+                    {!readOnly && (
+                      <td>{s.subject_names || (s.active_subscription_id ? '—' : 'Pas encore inscrit')}</td>
+                    )}
+                    {!readOnly && (
+                      <td>
+                        {!s.active_subscription_id ? (
+                          <span className="badge warning">Non inscrit</span>
+                        ) : (
+                          <span className={`badge ${badgeClassForPayment(s.subscription_payment_status)}`}>
+                            {PAY_LABEL[s.subscription_payment_status] || s.subscription_payment_status}
+                          </span>
+                        )}
+                      </td>
+                    )}
+                    {readOnly && <td>{s.student_phone || '—'}</td>}
+                    {readOnly && <td>{s.parent_phone || '—'}</td>}
+                    {!readOnly && <td>{s.subscription_due ? formatDateFr(s.subscription_due) : '—'}</td>}
                     <td>
                       <div className="action-group student-row-actions">
-                        <button type="button" className="btn secondary" onClick={() => openDetail(s.id, 'class')}>
+                        <button type="button" className="btn secondary allow-readonly" onClick={() => openDetail(s.id, 'class')}>
                           Voir
                         </button>
-                        <button
-                          type="button"
-                          className="btn secondary"
-                          onClick={() => {
-                            setEditRow({ ...s, level_id: s.level_id });
-                            setEditOpen(true);
-                          }}
-                        >
-                          Modifier
-                        </button>
-                        {deleteStudentButton(s)}
-                        {!s.active_subscription_id && (
+                        {!readOnly && (
+                          <button
+                            type="button"
+                            className="btn secondary"
+                            onClick={() => {
+                              setEditRow({ ...s, level_id: s.level_id });
+                              setEditOpen(true);
+                            }}
+                          >
+                            Modifier
+                          </button>
+                        )}
+                        {!readOnly && deleteStudentButton(s)}
+                        {!readOnly && !s.active_subscription_id && (
                           <button
                             type="button"
                             className="btn btn-sm"
@@ -738,24 +804,32 @@ export default function AdminStudentsPage() {
           }}
           onBack={goBack}
           showBack
-          onEdit={(s) => {
-            setEditRow({ ...s, level_id: s.level_id });
-            setEditOpen(true);
-          }}
-          onArchive={archiveStudent}
-          onDelete={detail?.student ? deleteStudentButton(detail.student) : null}
-          onWhatsAppSubject={openWhatsAppSubject}
-          onAddSubjectToEnrollment={handleAddSubjectToEnrollment}
+          onEdit={
+            readOnly
+              ? undefined
+              : (s) => {
+                  setEditRow({ ...s, level_id: s.level_id });
+                  setEditOpen(true);
+                }
+          }
+          onArchive={readOnly ? undefined : archiveStudent}
+          onDelete={readOnly || !detail?.student ? null : deleteStudentButton(detail.student)}
+          onWhatsAppSubject={readOnly ? undefined : openWhatsAppSubject}
+          onAddSubjectToEnrollment={readOnly ? undefined : handleAddSubjectToEnrollment}
           onRefreshDetail={() => detail?.student?.id && openDetail(detail.student.id, detailContext)}
-          onCreateEnrollment={(s) => {
-            setEnrollStudent({
-              id: s.id,
-              full_name: s.full_name,
-              level_id: s.level_id,
-              level_name: s.level_name,
-              enrollment_date: s.enrollment_date,
-            });
-          }}
+          onCreateEnrollment={
+            readOnly
+              ? undefined
+              : (s) => {
+                  setEnrollStudent({
+                    id: s.id,
+                    full_name: s.full_name,
+                    level_id: s.level_id,
+                    level_name: s.level_name,
+                    enrollment_date: s.enrollment_date,
+                  });
+                }
+          }
         />
       )}
 
