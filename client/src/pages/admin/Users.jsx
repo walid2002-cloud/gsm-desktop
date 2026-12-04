@@ -4,6 +4,7 @@ import { api } from '../../api/client';
 export default function AdmUsers({ embedded }) {
   const [rows, setRows] = useState([]);
   const [form, setForm] = useState({ name: '', username: '', password: '', role: 'SECRETAIRE' });
+  const [err, setErr] = useState('');
 
   async function load() {
     const d = await api('/users');
@@ -16,9 +17,14 @@ export default function AdmUsers({ embedded }) {
 
   async function create(e) {
     e.preventDefault();
-    await api('/users', { method: 'POST', body: form });
-    setForm({ name: '', username: '', password: '', role: 'SECRETAIRE' });
-    await load();
+    setErr('');
+    try {
+      await api('/users', { method: 'POST', body: form });
+      setForm({ name: '', username: '', password: '', role: 'SECRETAIRE' });
+      await load();
+    } catch (error) {
+      setErr(error.message || 'Création impossible');
+    }
   }
 
   async function toggle(u) {
@@ -54,7 +60,7 @@ export default function AdmUsers({ embedded }) {
                   <td>{u.role}</td>
                   <td>{u.status}</td>
                   <td>
-                    {u.role === 'SECRETAIRE' && (
+                    {(u.role === 'SECRETAIRE' || u.role === 'ASSOCIE') && (
                       <button className="btn secondary" type="button" onClick={() => toggle(u)}>
                         {u.status === 'active' ? 'Désactiver' : 'Activer'}
                       </button>
@@ -66,7 +72,8 @@ export default function AdmUsers({ embedded }) {
           </table>
         </div>
         <div className="card">
-          <h3 style={{ marginTop: 0 }}>Créer une secrétaire</h3>
+          <h3 style={{ marginTop: 0 }}>Créer un compte</h3>
+          {err && <p className="toast-error">{err}</p>}
           <form onSubmit={create}>
             <div className="field">
               <label>Nom affiché</label>
@@ -79,6 +86,13 @@ export default function AdmUsers({ embedded }) {
             <div className="field">
               <label>Mot de passe</label>
               <input type="password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} required />
+            </div>
+            <div className="field">
+              <label>Rôle</label>
+              <select value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })}>
+                <option value="SECRETAIRE">Secrétaire</option>
+                <option value="ASSOCIE">Associé (lecture seule)</option>
+              </select>
             </div>
             <button className="btn">Créer</button>
           </form>

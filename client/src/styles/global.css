@@ -2253,3 +2253,32 @@ html[dir='rtl'] .bar-row {
     font-size: 16px;
   }
 }
+
+.salary-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+  margin-bottom: 18px;
+}
+.salary-tools { display: flex; gap: 16px; align-items: flex-end; }
+.salary-total-block { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
+.salary-total { font-size: 28px; }
+.salary-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 14px;
+}
+.salary-card {
+  text-align: left;
+  background: #fff;
+  border: 1px solid var(--gsm-border);
+  border-radius: 16px;
+  padding: 18px 16px;
+  cursor: pointer;
+  color: inherit;
+  font: inherit;
+}
+.salary-card .amount { font-size: 26px; font-weight: 700; margin: 10px 0 4px; }
+.salary-card .count { color: var(--gsm-muted); }
+.role-readonly button.btn:not(.ghost):not(.allow-readonly) { display: none !important; }

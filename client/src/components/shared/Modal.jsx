@@ -10,7 +10,7 @@ export default function Modal({ title, children, onClose, wide }) {
       <div className={`card modal-panel ${wide ? 'modal-wide' : ''}`} onMouseDown={(e) => e.stopPropagation()}>
         <div className="modal-header">
           <h3>{title}</h3>
-          <button type="button" className="btn secondary btn-sm" onClick={onClose}>
+          <button type="button" className="btn secondary btn-sm allow-readonly" onClick={onClose}>
             Fermer
           </button>
         </div>

@@ -5,6 +5,7 @@ import MonthlyClosurePage from './MonthlyClosurePage';
 import DebtsPage from './DebtsPage';
 import TeachersPayrollPage from './TeachersPayrollPage';
 import AdmReports from './Reports';
+import { useAuth } from '../../auth/AuthContext';
 import { useI18n } from '../../i18n/LanguageContext';
 
 const TABS = [
@@ -25,6 +26,8 @@ const SUBTITLES = {
 
 export default function AdmFinances() {
   const { t } = useI18n();
+  const { user } = useAuth();
+  const readOnly = user?.role === 'ASSOCIE';
   const [params, setParams] = useSearchParams();
   const tab = params.get('tab') || 'encaissements';
   if (tab === 'charges') return <Navigate to="/adm/charges" replace />;
@@ -39,7 +42,7 @@ export default function AdmFinances() {
       </div>
 
       <div className="tab-bar">
-        {TABS.map((tabDef) => (
+        {TABS.filter((tabDef) => !readOnly || tabDef.id !== 'cloture').map((tabDef) => (
           <button
             key={tabDef.id}
             type="button"

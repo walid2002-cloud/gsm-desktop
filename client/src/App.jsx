@@ -18,20 +18,28 @@ import AdmSettings from './pages/admin/Settings';
 import AdmFinances from './pages/admin/Finances';
 import AdmLateStudents from './pages/admin/LateStudents';
 import AdmTeachersPayrollPage from './pages/admin/TeachersPayrollPage';
+import SalairesPage from './pages/admin/SalairesPage';
 import ChargesPage from './pages/shared/ChargesPage';
 import { useI18n } from './i18n/LanguageContext';
+
+function homeFor(role) {
+  return role === 'SECRETAIRE' ? '/sec' : '/adm';
+}
 
 function Private({ role, children }) {
   const { user, loading } = useAuth();
   if (loading) return <div className="login-wrap">Chargement…</div>;
   if (!user) return <Navigate to="/login" replace />;
   if (user.must_change_password) return <Navigate to="/change-password" replace />;
-  if (role && user.role !== role) return <Navigate to={user.role === 'ADMIN' ? '/adm' : '/sec'} replace />;
+  const allowed = role ? (Array.isArray(role) ? role : [role]) : null;
+  if (allowed && !allowed.includes(user.role)) return <Navigate to={homeFor(user.role)} replace />;
   return children;
 }
 
 export default function App() {
   const { t } = useI18n();
+  const { user } = useAuth();
+  const associate = user?.role === 'ASSOCIE';
   const secLinks = [
     { to: '/sec', label: t('nav.home') },
     { to: '/sec/eleves', label: t('nav.students') },
@@ -41,15 +49,23 @@ export default function App() {
     { to: '/sec/recus', label: t('nav.receipts') },
     { to: '/sec/charges', label: t('nav.charges') },
   ];
-  const admLinks = [
-    { to: '/adm', label: t('nav.home') },
-    { to: '/adm/eleves', label: t('nav.students') },
-    { to: '/adm/profs', label: t('nav.teachers') },
-    { to: '/adm/classes', label: t('nav.classes') },
-    { to: '/adm/finances', label: t('nav.finances') },
-    { to: '/adm/charges', label: t('nav.charges') },
-    { to: '/adm/parametres', label: t('nav.settings') },
-  ];
+  const admLinks = associate
+    ? [
+        { to: '/adm', label: t('nav.home') },
+        { to: '/adm/eleves', label: t('nav.students') },
+        { to: '/adm/finances', label: t('nav.finances') },
+        { to: '/adm/salaires', label: t('nav.salaries') },
+      ]
+    : [
+        { to: '/adm', label: t('nav.home') },
+        { to: '/adm/eleves', label: t('nav.students') },
+        { to: '/adm/profs', label: t('nav.teachers') },
+        { to: '/adm/classes', label: t('nav.classes') },
+        { to: '/adm/salaires', label: t('nav.salaries') },
+        { to: '/adm/finances', label: t('nav.finances') },
+        { to: '/adm/charges', label: t('nav.charges') },
+        { to: '/adm/parametres', label: t('nav.settings') },
+      ];
 
   return (
     <Routes>
@@ -80,7 +96,7 @@ export default function App() {
       <Route
         path="/adm"
         element={
-          <Private role="ADMIN">
+          <Private role={['ADMIN', 'ASSOCIE']}>
             <Shell title={t('adminTitle')} subtitle={t('adminSubtitle')} links={admLinks} />
           </Private>
         }
@@ -90,6 +106,7 @@ export default function App() {
         <Route path="profs-a-regler" element={<AdmTeachersPayrollPage defaultView="remaining" />} />
         <Route path="profs-payes" element={<AdmTeachersPayrollPage defaultView="paid" />} />
         <Route path="paie-profs" element={<AdmTeachersPayrollPage defaultView="all" />} />
+        <Route path="salaires" element={<SalairesPage />} />
         <Route path="eleves" element={<AdmStudents />} />
         <Route path="profs" element={<AdmTeachers />} />
         <Route path="classes" element={<AdmClassAnalytics />} />

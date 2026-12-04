@@ -42,7 +42,7 @@ export default function AdminShell({ links, title, subtitle, variant }) {
   }, [location.pathname]);
 
   return (
-    <div className={'layout' + (menuOpen ? ' menu-open' : '')}>
+    <div className={'layout' + (menuOpen ? ' menu-open' : '') + (user?.role === 'ASSOCIE' ? ' role-readonly' : '')}>
       <header className="mobile-topbar">
         <button
           type="button"

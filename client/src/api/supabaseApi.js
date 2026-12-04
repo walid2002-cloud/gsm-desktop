@@ -2,7 +2,7 @@
  * Adaptateur complet /api/* → Supabase (tables + RPC + logique métier client fidèle).
  */
 import { supabase } from '../lib/supabase';
-import { getTeacherPaymentSummary, teacherPayrollSynthesis, teacherPayrollDetailLines, monthToPeriod } from '../logic/teacherPayroll.js';
+import { buildSalaryBoard, getTeacherPaymentSummary, teacherPayrollSynthesis, teacherPayrollDetailLines, monthToPeriod } from '../logic/teacherPayroll.js';
 import { buildClassPaymentTracking } from '../logic/classTracking.js';
 import { buildClassReportHtml, buildCenterReportHtml, buildTeacherReportHtml } from '../logic/reportHtml.js';
 import { formatMonthLabel } from '../utils/month.js';
@@ -891,6 +891,10 @@ export async function supabaseApi(path, options = {}) {
   }
   const { pathname, query } = parsePath(path);
   const parts = pathname.split('/').filter(Boolean);
+  if (method !== 'GET' && method !== 'HEAD' && pathname !== '/auth/change-password') {
+    const role = (await meRole())?.role;
+    if (role === 'ASSOCIE') errFrom({ message: 'Compte associé : lecture seule', code: '42501' });
+  }
 
   // —— Auth ——
   if (pathname === '/auth/me') return rpc('gsm_me');
@@ -938,7 +942,7 @@ export async function supabaseApi(path, options = {}) {
     let teacherShareMonth = 0;
     let schoolShareMonth = 0;
     let payrollStats = { active_teachers: 0, total_to_pay: 0, teachers_paid: 0 };
-    if (role === 'ADMIN') {
+    if (role === 'ADMIN' || role === 'ASSOCIE') {
       const fin = await adminFinance(month);
       const payroll = getTeacherPaymentSummary(month, payrollCtxFromFinance(fin));
       const subsById = indexBy(fin.subscriptions || [], 'id');
@@ -1708,10 +1712,19 @@ export async function supabaseApi(path, options = {}) {
     }
   }
 
-  // —— Teacher payments (ADMIN) ——
+  if (pathname === '/salaires' && method === 'GET') {
+    const user = await meRole();
+    if (user.role !== 'ADMIN' && user.role !== 'ASSOCIE') errFrom({ message: 'Réservé aux administrateurs', code: '42501' });
+    const month = query.month || new Date().toISOString().slice(0, 7);
+    const fin = await adminFinance(month);
+    return buildSalaryBoard(month, payrollCtxFromFinance(fin));
+  }
+
+  // —— Teacher payments (ADMIN, lecture aussi pour l'associé) ——
   if (parts[0] === 'teacher-payments') {
     const user = await meRole();
-    if (user.role !== 'ADMIN') errFrom({ message: 'Réservé aux administrateurs', code: '42501' });
+    if (user.role !== 'ADMIN' && user.role !== 'ASSOCIE') errFrom({ message: 'Réservé aux administrateurs', code: '42501' });
+    if (user.role === 'ASSOCIE' && method !== 'GET') errFrom({ message: 'Compte associé : lecture seule', code: '42501' });
     if (parts[1] === 'monthly' || pathname === '/teacher-payments/monthly') {
       const month = query.month || new Date().toISOString().slice(0, 7);
       const fin = await adminFinance(month);
@@ -2178,7 +2191,9 @@ export async function supabaseApi(path, options = {}) {
   if (pathname === '/users' && method === 'POST') {
     const user = await meRole();
     if (user.role !== 'ADMIN') errFrom({ message: 'Réservé aux administrateurs', code: '42501' });
-    if (body.role !== 'SECRETAIRE') errFrom({ message: 'Seuls les comptes secrétaire peuvent être créés ici' });
+    if (!['SECRETAIRE', 'ASSOCIE'].includes(body.role)) {
+      errFrom({ message: 'Seuls les comptes secrétaire ou associé peuvent être créés ici' });
+    }
     const { data: sess } = await supabase.auth.getSession();
     const base = import.meta.env.VITE_SUPABASE_URL;
     if (!base || !sess?.session?.access_token) {
@@ -2207,7 +2222,7 @@ export async function supabaseApi(path, options = {}) {
     const patch = {};
     if (body.name) patch.name = String(body.name).trim();
     if (body.status) patch.status = body.status;
-    const { error } = await supabase.from('profiles').update(patch).eq('id', id).eq('role', 'SECRETAIRE');
+    const { error } = await supabase.from('profiles').update(patch).eq('id', id).in('role', ['SECRETAIRE', 'ASSOCIE']);
     if (error) errFrom(error);
     return { ok: true };
   }

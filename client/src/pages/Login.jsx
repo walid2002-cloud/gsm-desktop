@@ -15,7 +15,7 @@ export default function Login() {
 
   if (user) {
     if (user.must_change_password) return <Navigate to="/change-password" replace />;
-    return <Navigate to={user.role === 'ADMIN' ? '/adm' : '/sec'} replace />;
+    return <Navigate to={user.role === 'SECRETAIRE' ? '/sec' : '/adm'} replace />;
   }
 
   async function onSubmit(e) {

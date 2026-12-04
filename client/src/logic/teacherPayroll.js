@@ -1,5 +1,34 @@
 import { breakdownPaidAmountForSubscription } from './revenue.js';
 
+function round2(n) {
+  const x = Number(n);
+  if (!Number.isFinite(x)) return null;
+  return Math.round(x * 100) / 100;
+}
+
+function ruleProblem(row) {
+  if (!row?.teacher_id) return 'Professeur non affecté';
+  const mode = row.remuneration_mode || 'percentage';
+  if (mode === 'fixed_per_student') {
+    const fixed = row.fixed_amount_per_student ?? row.teacher_amount;
+    if (fixed == null || fixed === '' || !Number.isFinite(Number(fixed))) return 'Montant fixe manquant';
+    return null;
+  }
+  if (row.teacher_percentage == null || row.teacher_percentage === '' || !Number.isFinite(Number(row.teacher_percentage))) {
+    return 'Pourcentage manquant';
+  }
+  return null;
+}
+
+function ruleLabel(row) {
+  const mode = row.remuneration_mode || 'percentage';
+  if (mode === 'fixed_per_student') {
+    const fixed = row.fixed_amount_per_student ?? row.teacher_amount;
+    return `${round2(fixed)} DH par élève payé`;
+  }
+  return `${round2(row.teacher_percentage)} %`;
+}
+
 export function monthToPeriod(monthStr) {
   const [y, m] = monthStr.split('-').map(Number);
   const start = `${monthStr}-01`;
@@ -321,6 +350,128 @@ function teacherPayrollDashboardStats(periodStart, periodEnd, ctx) {
     total_to_pay: Math.round(totalDue * 100) / 100,
     teachers_paid: fullyPaid,
     teachers_remaining: remainingRows.length,
+  };
+}
+
+/**
+ * Parts professeurs du mois, à partir des paiements encaissés.
+ * student_count = élèves distincts ayant payé (pas les inscrits, pas une fois par matière).
+ * Une règle absente est une erreur : elle n'invente ni 0 ni 50 %.
+ */
+export function buildSalaryBoard(monthStr, ctx = {}) {
+  const month = monthStr || new Date().toISOString().slice(0, 7);
+  const { period_start, period_end } = monthToPeriod(month);
+  const {
+    payments = [],
+    subscriptionSubjectsBySubId = {},
+    subscriptionsById = {},
+    teachers = [],
+    levels = [],
+    subjects = [],
+    studentsById = {},
+  } = ctx;
+  const teacherName = Object.fromEntries(teachers.map((t) => [Number(t.id), t.full_name]));
+  const levelName = Object.fromEntries(levels.map((l) => [Number(l.id), l.name]));
+  const subjectName = Object.fromEntries(subjects.map((s) => [Number(s.id), s.name]));
+  const byTeacher = new Map();
+  const errors = [];
+
+  function bucket(teacherId) {
+    const id = Number(teacherId);
+    if (!byTeacher.has(id)) {
+      byTeacher.set(id, {
+        teacher_id: id,
+        teacher_name: teacherName[id] || `Professeur ${id}`,
+        studentIds: new Set(),
+        lines: [],
+      });
+    }
+    return byTeacher.get(id);
+  }
+
+  for (const pay of paymentsInPeriod(payments, period_start, period_end)) {
+    const sub = subscriptionsById[pay.subscription_id];
+    if (!enrollmentPayable(sub, studentsById)) continue;
+    const ssRows = subscriptionSubjectsBySubId[pay.subscription_id] || [];
+    const stu = studentsById[sub.student_id];
+    const studentName = stu?.full_name || 'Élève';
+    const level = levelName[Number(sub.level_id)] || '—';
+    if (!ssRows.length) {
+      errors.push({
+        student_name: studentName,
+        level_name: level,
+        subject_name: '—',
+        payment_id: pay.id,
+        message: 'Aucune matière sur cet encaissement : part professeur non calculée',
+      });
+      continue;
+    }
+    const parts = breakdownPaidAmountForSubscription(ssRows, sub.total_price, pay.amount);
+    ssRows.forEach((row, index) => {
+      const part = parts[index];
+      const subject = subjectName[Number(row.subject_id)] || 'Matière';
+      const problem = ruleProblem(row);
+      if (problem || !Number.isFinite(Number(part?.teacher_share))) {
+        errors.push({
+          student_name: studentName,
+          level_name: level,
+          subject_name: subject,
+          payment_id: pay.id,
+          message: problem || 'Calcul impossible',
+        });
+        return;
+      }
+      const share = round2(part.teacher_share);
+      const pool = round2(part.per_subject_pool);
+      if (share == null || pool == null) {
+        errors.push({
+          student_name: studentName,
+          level_name: level,
+          subject_name: subject,
+          payment_id: pay.id,
+          message: 'Montant illisible',
+        });
+        return;
+      }
+      const card = bucket(part.teacher_id);
+      card.studentIds.add(Number(sub.student_id));
+      card.lines.push({
+        student_id: Number(sub.student_id),
+        student_name: studentName,
+        level_name: level,
+        subject_name: subject,
+        payment_id: pay.id,
+        payment_date: String(pay.payment_date || '').slice(0, 10),
+        subject_pool: pool,
+        rule: ruleLabel(row),
+        teacher_share: share,
+      });
+    });
+  }
+
+  const cards = [...byTeacher.values()]
+    .map((card) => {
+      const amount = round2(card.lines.reduce((s, line) => s + line.teacher_share, 0));
+      return {
+        teacher_id: card.teacher_id,
+        teacher_name: card.teacher_name,
+        amount,
+        student_count: card.studentIds.size,
+        lines: card.lines,
+      };
+    })
+    .filter((card) => card.lines.length > 0)
+    .sort((a, b) => b.amount - a.amount || a.teacher_name.localeCompare(b.teacher_name, 'fr'));
+
+  const total = round2(cards.reduce((s, card) => s + card.amount, 0)) ?? 0;
+  return {
+    month,
+    period_start,
+    period_end,
+    total,
+    student_count_meaning: 'eleves_ayant_paye',
+    cards,
+    errors,
   };
 }
 

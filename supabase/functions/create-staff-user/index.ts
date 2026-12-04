@@ -1,5 +1,5 @@
 /**
- * Edge Function : créer une secrétaire (ADMIN only).
+ * Edge Function : créer une secrétaire ou un associé (ADMIN only).
  * Secrets : SUPABASE_SERVICE_ROLE_KEY (auto), JWT vérifié via Authorization.
  */
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.49.1';
@@ -25,25 +25,27 @@ Deno.serve(async (req) => {
     }
 
     const body = await req.json();
-    if (body.role !== 'SECRETAIRE' || !body.password || !(body.email || body.username) || !body.name) {
+    const role = body.role === 'ASSOCIE' ? 'ASSOCIE' : body.role === 'SECRETAIRE' ? 'SECRETAIRE' : '';
+    if (!role || !body.password || !(body.email || body.username) || !body.name) {
       return new Response(JSON.stringify({ error: 'Champs invalides' }), { status: 400, headers: cors });
     }
     const email = String(body.email || body.username).trim();
+    const mustChange = role !== 'ASSOCIE';
     const admin = createClient(url, service);
     const { data, error } = await admin.auth.admin.createUser({
       email,
       password: String(body.password),
       email_confirm: true,
-      user_metadata: { name: body.name, role: 'SECRETAIRE', must_change_password: true },
+      user_metadata: { name: body.name, role, must_change_password: mustChange },
     });
     if (error) return new Response(JSON.stringify({ error: error.message }), { status: 400, headers: cors });
     await admin.from('profiles').upsert({
       id: data.user!.id,
       name: body.name,
       email,
-      role: 'SECRETAIRE',
+      role,
       status: 'active',
-      must_change_password: true,
+      must_change_password: mustChange,
     });
     return new Response(JSON.stringify({ id: data.user!.id }), { status: 201, headers: { ...cors, 'Content-Type': 'application/json' } });
   } catch (e) {
