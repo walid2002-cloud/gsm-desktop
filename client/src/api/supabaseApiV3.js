@@ -1,0 +1,614 @@
+import { supabase } from '../lib/supabase';
+import { buildSalaryBoard } from '../logic/teacherPayroll.js';
+import { roundMoney } from '../logic/money.js';
+import {
+  getFormulaCatalog,
+  FORMULA_DEFS,
+  tagFormulaInNotes,
+} from '../logic/formulas.js';
+import { buildProfsOverview, prevMonthOf } from '../logic/profsOverview.js';
+
+function errFrom(error, fallback = 'Erreur Supabase') {
+  const msg = error?.message || fallback;
+  const e = new Error(msg);
+  if (error?.code === '42501' || /administrateurs|Réservé|lecture seule/i.test(msg)) e.status = 403;
+  else e.status = 400;
+  e.data = { error: msg, code: error?.code };
+  throw e;
+}
+
+function isMissingRelationOrFn(error) {
+  const msg = String(error?.message || '');
+  const code = String(error?.code || '');
+  return (
+    code === '42P01' ||
+    code === '42883' ||
+    code === 'PGRST202' ||
+    code === 'PGRST205' ||
+    /does not exist|Could not find the function|Could not find the table/i.test(msg)
+  );
+}
+
+async function fetchRegistrationFeesForMonth(month) {
+  const m = String(month || new Date().toISOString().slice(0, 7)).slice(0, 7);
+  const { data, error } = await supabase
+    .from('registration_fees')
+    .select('id, student_id, month, amount, status, paid_at, paid_by, notes')
+    .eq('month', m)
+    .eq('status', 'paid');
+  if (error) {
+    if (isMissingRelationOrFn(error)) {
+      return { month: m, fees: [], byStudent: {}, total: 0, count: 0, migrationPending: true };
+    }
+    errFrom(error);
+  }
+  const fees = data || [];
+  const byStudent = {};
+  let total = 0;
+  for (const f of fees) {
+    byStudent[Number(f.student_id)] = f;
+    total += Number(f.amount || 0);
+  }
+  return {
+    month: m,
+    fees,
+    byStudent,
+    total: roundMoney(total),
+    count: fees.length,
+    migrationPending: false,
+  };
+}
+
+export async function handleSupabaseApiV3({
+  pathname,
+  parts,
+  method,
+  query,
+  body,
+  meRole,
+  rpc,
+  payrollCtxFromFinance,
+}) {
+  // —— Formules & Réglages associés ——
+  if (pathname === '/settings/formulas' && method === 'GET') {
+    const { data, error } = await supabase
+      .from('settings')
+      .select('key, value')
+      .or('key.like.pricing.formula_%,key.eq.finance.associates');
+    if (error) errFrom(error);
+    const map = {};
+    for (const row of data || []) map[row.key] = row.value;
+    let associates = [];
+    if (map['finance.associates']) {
+      try {
+        associates = JSON.parse(map['finance.associates']);
+      } catch {
+        associates = [];
+      }
+    }
+    return {
+      formulas: getFormulaCatalog(map),
+      associates: Array.isArray(associates) ? associates : [],
+      raw: map,
+    };
+  }
+
+  if (pathname === '/settings/formulas' && method === 'PUT') {
+    const user = await meRole();
+    if (user.role !== 'ADMIN') errFrom({ message: 'Réservé aux administrateurs', code: '42501' });
+    const rows = [];
+    for (const def of FORMULA_DEFS) {
+      if (body?.formulas && Object.prototype.hasOwnProperty.call(body.formulas, def.code)) {
+        const val = body.formulas[def.code];
+        const clean = val === '' || val === null || val === undefined ? '' : String(Number(val));
+        rows.push({ key: def.settingKey, value: clean });
+      }
+    }
+    if (Array.isArray(body?.associates)) {
+      rows.push({ key: 'finance.associates', value: JSON.stringify(body.associates) });
+    }
+    if (rows.length) {
+      const { error } = await supabase.from('settings').upsert(rows, { onConflict: 'key' });
+      if (error) errFrom(error);
+    }
+    return { ok: true };
+  }
+
+  // —— Modifier l'élève : changement de niveau / filière / formule (conserve historique & paiements) ——
+  if (parts[0] === 'students' && /^\d+$/.test(parts[1] || '') && parts[2] === 'change-level' && method === 'POST') {
+    const studentId = Number(parts[1]);
+    const user = await meRole();
+    if (user.role === 'ASSOCIE') errFrom({ message: 'Compte associé : lecture seule', code: '42501' });
+
+    const newLevelId = Number(body.level_id);
+    const { data: lev, error: levErr } = await supabase.from('levels').select('*').eq('id', newLevelId).single();
+    if (levErr || !lev) errFrom(levErr || { message: 'Niveau introuvable' });
+
+    const stuPatch = {
+      level_id: newLevelId,
+      cycle: lev.cycle,
+      updated_at: new Date().toISOString().slice(0, 19).replace('T', ' '),
+    };
+    if (body.full_name !== undefined && String(body.full_name).trim()) {
+      stuPatch.full_name = String(body.full_name).trim();
+    }
+    if (body.student_phone !== undefined) stuPatch.student_phone = body.student_phone || null;
+    if (body.parent_phone !== undefined) stuPatch.parent_phone = body.parent_phone || null;
+
+    const { error: upStuErr } = await supabase.from('students').update(stuPatch).eq('id', studentId);
+    if (upStuErr) errFrom(upStuErr);
+
+    // Mettre à jour l'inscription active SANS toucher les paiements ni reçus existants
+    if (body.subscription_id) {
+      const subId = Number(body.subscription_id);
+      const { data: sub, error: subErr } = await supabase
+        .from('subscriptions')
+        .select('id, paid_amount, total_price, notes')
+        .eq('id', subId)
+        .single();
+      if (subErr) errFrom(subErr);
+
+      const newTotal =
+        body.total_price !== undefined && body.total_price !== null && body.total_price !== ''
+          ? roundMoney(Number(body.total_price))
+          : roundMoney(sub.total_price);
+      const paid = roundMoney(sub.paid_amount || 0);
+      const remaining = roundMoney(Math.max(newTotal - paid, 0));
+      const payStatus = remaining <= 0.01 ? 'paye' : paid > 0 ? 'partiel' : 'non_paye';
+
+      const subPatch = {
+        level_id: newLevelId,
+        total_price: newTotal,
+        remaining_amount: remaining,
+        payment_status: payStatus,
+        notes: tagFormulaInNotes(sub.notes, body.formula_code || null),
+      };
+      const { error: upSubErr } = await supabase.from('subscriptions').update(subPatch).eq('id', subId);
+      if (upSubErr) errFrom(upSubErr);
+
+      if (Array.isArray(body.subject_ids) && body.subject_ids.length > 0) {
+        const { error: delErr } = await supabase.from('subscription_subjects').delete().eq('subscription_id', subId);
+        if (delErr) errFrom(delErr);
+
+        const { data: tsRows } = await supabase
+          .from('teacher_subjects_public')
+          .select('teacher_id, level_id, subject_id')
+          .eq('level_id', newLevelId);
+        const teacherBySubj = {};
+        for (const r of tsRows || []) {
+          if (!teacherBySubj[r.subject_id]) teacherBySubj[r.subject_id] = r.teacher_id;
+        }
+        const perSubj = roundMoney(newTotal / body.subject_ids.length);
+        const inserts = body.subject_ids.map((sid) => ({
+          subscription_id: subId,
+          subject_id: Number(sid),
+          teacher_id: teacherBySubj[Number(sid)] || null,
+          subject_amount: perSubj,
+          teacher_percentage: 50,
+          teacher_amount: 0,
+          school_amount: 0,
+        }));
+        const { error: insErr } = await supabase.from('subscription_subjects').insert(inserts);
+        if (insErr) errFrom(insErr);
+      }
+    }
+
+    return { ok: true };
+  }
+
+  // —— Ajout matière : Ce mois-ci (atomique + idempotent) ou Le mois prochain ——
+  if (parts[0] === 'subscriptions' && /^\d+$/.test(parts[1] || '') && parts[2] === 'add-subject' && method === 'POST') {
+    const subId = Number(parts[1]);
+    const user = await meRole();
+    if (user.role === 'ASSOCIE') errFrom({ message: 'Compte associé : lecture seule', code: '42501' });
+
+    const { data, error } = await supabase.rpc('gsm_add_subject_and_pay', {
+      p_subscription_id: subId,
+      p_subject_id: Number(body.subject_id),
+      p_new_total_price: roundMoney(Number(body.new_total_price)),
+      p_effective_mode: body.effective_mode || 'this_month',
+      p_effective_month: body.effective_month || null,
+      p_collect_now: Boolean(body.collect_now),
+      p_collect_amount: roundMoney(Number(body.collect_amount || 0)),
+      p_payment_method: body.payment_method || 'especes',
+      p_idempotency_key: body.idempotency_key || null,
+    });
+    if (error) {
+      if (isMissingRelationOrFn(error)) {
+        errFrom({
+          message:
+            'Migration SQL v3 requise pour l’ajout atomique / planifié (exécutez 20261210000001_gsm_v3_features.sql dans Supabase).',
+        });
+      }
+      errFrom(error);
+    }
+    return data;
+  }
+
+  if (parts[0] === 'subscriptions' && /^\d+$/.test(parts[1] || '') && parts[2] === 'scheduled-changes' && method === 'GET') {
+    const subId = Number(parts[1]);
+    const { data, error } = await supabase
+      .from('scheduled_subject_changes')
+      .select('id, effective_month, subject_id, new_total_price, status, subjects(name)')
+      .eq('subscription_id', subId)
+      .eq('status', 'pending')
+      .order('effective_month');
+    if (error) {
+      if (isMissingRelationOrFn(error)) return { items: [], migrationPending: true };
+      errFrom(error);
+    }
+    return {
+      items: (data || []).map((r) => ({
+        ...r,
+        subject_name: r.subjects?.name || `Matière #${r.subject_id}`,
+        subjects: undefined,
+      })),
+    };
+  }
+
+  // —— Frais d'inscription 50 DH ——
+  if (pathname === '/registration-fees' && method === 'GET') {
+    return fetchRegistrationFeesForMonth(query.month);
+  }
+
+  if (pathname === '/registration-fees/toggle' && method === 'POST') {
+    const user = await meRole();
+    if (user.role === 'ASSOCIE') errFrom({ message: 'Compte associé : lecture seule', code: '42501' });
+
+    const { data, error } = await supabase.rpc('gsm_toggle_registration_fee', {
+      p_student_id: Number(body.student_id),
+      p_month: String(body.month || new Date().toISOString().slice(0, 7)).slice(0, 7),
+      p_paid: Boolean(body.paid),
+      p_note: body.note || null,
+    });
+    if (error) {
+      if (isMissingRelationOrFn(error)) {
+        errFrom({
+          message:
+            'Migration SQL v3 requise pour les frais d’inscription 50 DH (exécutez 20261210000001_gsm_v3_features.sql dans Supabase).',
+        });
+      }
+      errFrom(error);
+    }
+    return data;
+  }
+
+  // —— Onglet Profs (sans AUCUN montant pour la secrétaire) ——
+  if (pathname === '/profs-suivi' && method === 'GET') {
+    const user = await meRole();
+    const m = String(query.month || new Date().toISOString().slice(0, 7)).slice(0, 7);
+    const pm = prevMonthOf(m);
+
+    const { data: rpcData, error: rpcErr } = await supabase.rpc('gsm_profs_overview', { p_month: m });
+    if (!rpcErr && rpcData) {
+      return buildProfsOverview({
+        month: rpcData.month || m,
+        prevMonth: rpcData.prev_month || pm,
+        teachers: rpcData.teachers || [],
+        teacherSubjects: rpcData.teacher_subjects || [],
+        levelSubjects: rpcData.level_subjects || [],
+        levels: rpcData.levels || [],
+        subjects: rpcData.subjects || [],
+        students: rpcData.students || [],
+        subscriptions: rpcData.subscriptions || [],
+        subscriptionSubjects: rpcData.subscription_subjects || [],
+        payments: rpcData.payments || [],
+        role: user.role,
+      });
+    }
+
+    // Fallback sûr sur les vues sans colonnes financières si la RPC n'est pas encore installée
+    const [tRes, tsRes, lsRes, lRes, sRes, stuRes, subRes, ssRes, payRes] = await Promise.all([
+      supabase.from('teachers_directory').select('id, full_name, status').eq('status', 'active'),
+      supabase.from('teacher_subjects_public').select('teacher_id, level_id, subject_id'),
+      supabase.from('level_subjects').select('level_id, subject_id'),
+      supabase.from('levels').select('id, name, cycle').eq('is_active', 1),
+      supabase.from('subjects').select('id, name'),
+      supabase
+        .from('students')
+        .select('id, full_name, level_id, student_phone, parent_phone, status, continuation_status, enrollment_date')
+        .eq('status', 'active'),
+      supabase
+        .from('subscriptions')
+        .select(
+          user.role === 'SECRETAIRE'
+            ? 'id, student_id, level_id, start_date, due_date, status, payment_status'
+            : 'id, student_id, level_id, start_date, due_date, status, payment_status, total_price, remaining_amount'
+        )
+        .eq('status', 'active'),
+      supabase.from('subscription_subjects_public').select('subscription_id, subject_id, teacher_id'),
+      supabase
+        .from('payments')
+        .select(user.role === 'SECRETAIRE' ? 'id, student_id, subscription_id, payment_date' : 'id, student_id, subscription_id, payment_date, amount')
+        .gte('payment_date', `${pm}-01`)
+        .lte('payment_date', `${m}-31`),
+    ]);
+
+    return buildProfsOverview({
+      month: m,
+      prevMonth: pm,
+      teachers: tRes.data || [],
+      teacherSubjects: tsRes.data || [],
+      levelSubjects: lsRes.data || [],
+      levels: lRes.data || [],
+      subjects: sRes.data || [],
+      students: stuRes.data || [],
+      subscriptions: subRes.data || [],
+      subscriptionSubjects: ssRes.data || [],
+      payments: payRes.data || [],
+      role: user.role,
+    });
+  }
+
+  // —— Bilan du mois (Direction · Associé) ——
+  if (pathname === '/bilan' && method === 'GET') {
+    const user = await meRole();
+    if (user.role !== 'ADMIN' && user.role !== 'ASSOCIE') {
+      errFrom({ message: 'Réservé aux administrateurs', code: '42501' });
+    }
+    const m = String(query.month || new Date().toISOString().slice(0, 7)).slice(0, 7);
+    const fin = await rpc('gsm_admin_finance_context', { p_month: m });
+    const salaries = buildSalaryBoard(m, payrollCtxFromFinance(fin));
+    const regFees = await fetchRegistrationFeesForMonth(m);
+
+    const { data: chargeRows } = await supabase
+      .from('charges')
+      .select('amount, charge_date')
+      .gte('charge_date', `${m}-01`)
+      .lte('charge_date', `${m}-31`);
+    const chargesTotal = roundMoney((chargeRows || []).reduce((acc, c) => acc + Number(c.amount || 0), 0));
+
+    const monthPayments = (fin.payments || []).filter((p) => String(p.payment_date || '').slice(0, 7) === m);
+    const courseRevenue = roundMoney(monthPayments.reduce((acc, p) => acc + Number(p.amount || 0), 0));
+    const paidStudentsCount = new Set(monthPayments.map((p) => Number(p.student_id))).size;
+    const salariesTotal = roundMoney(salaries.total || 0);
+    const feesTotal = roundMoney(regFees.total || 0);
+    const netTotal = roundMoney(courseRevenue + feesTotal - salariesTotal - chargesTotal);
+    const netExclFees = roundMoney(courseRevenue - salariesTotal - chargesTotal);
+
+    const { data: assocRow } = await supabase
+      .from('settings')
+      .select('value')
+      .eq('key', 'finance.associates')
+      .maybeSingle();
+    let associates = [];
+    if (assocRow?.value) {
+      try {
+        associates = JSON.parse(assocRow.value);
+      } catch {
+        associates = [];
+      }
+    }
+
+    return {
+      month: m,
+      paid_students: paidStudentsCount,
+      course_revenue: courseRevenue,
+      registration_fees_total: feesTotal,
+      registration_fees_count: regFees.count,
+      salaries_total: salariesTotal,
+      charges_total: chargesTotal,
+      net_total: netTotal,
+      net_excluding_fees: netExclFees,
+      associates: (Array.isArray(associates) ? associates : []).map((a) => ({
+        name: a.name,
+        percentage: Number(a.percentage || 0),
+        share_total: roundMoney((netTotal * Number(a.percentage || 0)) / 100),
+        share_excluding_fees: roundMoney((netExclFees * Number(a.percentage || 0)) / 100),
+      })),
+    };
+  }
+
+  // —— Comparaison des mois (Direction · Associé) ——
+  if (pathname === '/comparaison' && method === 'GET') {
+    const user = await meRole();
+    if (user.role !== 'ADMIN' && user.role !== 'ASSOCIE') {
+      errFrom({ message: 'Réservé aux administrateurs', code: '42501' });
+    }
+    const { data: payDates } = await supabase.from('payments').select('payment_date');
+    const { data: chargeDates } = await supabase.from('charges').select('charge_date');
+    const monthSet = new Set([new Date().toISOString().slice(0, 7)]);
+    for (const r of payDates || []) {
+      const mm = String(r.payment_date || '').slice(0, 7);
+      if (/^\d{4}-\d{2}$/.test(mm)) monthSet.add(mm);
+    }
+    for (const r of chargeDates || []) {
+      const mm = String(r.charge_date || '').slice(0, 7);
+      if (/^\d{4}-\d{2}$/.test(mm)) monthSet.add(mm);
+    }
+    const months = [...monthSet].sort().slice(-12);
+    const fin = await rpc('gsm_admin_finance_context', { p_month: months[months.length - 1] });
+    const { data: allCharges } = await supabase.from('charges').select('amount, charge_date');
+    const { data: allFees, error: feeErr } = await supabase
+      .from('registration_fees')
+      .select('month, amount, status')
+      .eq('status', 'paid');
+    const feesList = feeErr ? [] : allFees || [];
+
+    const rows = [];
+    for (const m of months) {
+      const sal = buildSalaryBoard(m, payrollCtxFromFinance(fin));
+      const mp = (fin.payments || []).filter((p) => String(p.payment_date || '').slice(0, 7) === m);
+      const courseRevenue = roundMoney(mp.reduce((acc, p) => acc + Number(p.amount || 0), 0));
+      const paidStudents = new Set(mp.map((p) => Number(p.student_id))).size;
+      const feesTotal = roundMoney(
+        feesList.filter((f) => f.month === m).reduce((acc, f) => acc + Number(f.amount || 0), 0)
+      );
+      const chargesTotal = roundMoney(
+        (allCharges || [])
+          .filter((c) => String(c.charge_date || '').slice(0, 7) === m)
+          .reduce((acc, c) => acc + Number(c.amount || 0), 0)
+      );
+      const salariesTotal = roundMoney(sal.total || 0);
+      const net = roundMoney(courseRevenue + feesTotal - salariesTotal - chargesTotal);
+      rows.push({
+        month: m,
+        paid_students: paidStudents,
+        course_revenue: courseRevenue,
+        registration_fees: feesTotal,
+        salaries: salariesTotal,
+        charges: chargesTotal,
+        net,
+      });
+    }
+    return { months: rows };
+  }
+
+  // —— Caisse du jour ——
+  if (pathname === '/caisse' && method === 'GET') {
+    const m = String(query.month || new Date().toISOString().slice(0, 7)).slice(0, 7);
+    const regFees = await fetchRegistrationFeesForMonth(m);
+    const { data, error } = await supabase
+      .from('daily_cash_entries')
+      .select('id, entry_date, entry_type, amount, teacher_id, note, confirmed_by, confirmed_at, created_by, created_at')
+      .gte('entry_date', `${m}-01`)
+      .lte('entry_date', `${m}-31`)
+      .order('entry_date', { ascending: false })
+      .order('id', { ascending: false });
+    if (error) {
+      if (isMissingRelationOrFn(error)) {
+        return {
+          month: m,
+          entries: [],
+          summary: {
+            entrees: 0,
+            remises: 0,
+            avances: 0,
+            registration_fees_total: regFees.total,
+            registration_fees_count: regFees.count,
+            reste_en_caisse: regFees.total,
+          },
+          migrationPending: true,
+        };
+      }
+      errFrom(error);
+    }
+    const entries = data || [];
+    let entrees = 0;
+    let remises = 0;
+    let avances = 0;
+    for (const e of entries) {
+      if (e.entry_type === 'entree') entrees += Number(e.amount || 0);
+      else if (e.entry_type === 'remise') remises += Number(e.amount || 0);
+      else if (e.entry_type === 'avance') avances += Number(e.amount || 0);
+    }
+    return {
+      month: m,
+      entries,
+      summary: {
+        entrees: roundMoney(entrees),
+        remises: roundMoney(remises),
+        avances: roundMoney(avances),
+        registration_fees_total: regFees.total,
+        registration_fees_count: regFees.count,
+        // Frais d'inscription comptés une seule fois dans le total du centre
+        reste_en_caisse: roundMoney(entrees + regFees.total - remises - avances),
+      },
+      migrationPending: false,
+    };
+  }
+
+  if (pathname === '/caisse' && method === 'POST') {
+    const user = await meRole();
+    if (user.role === 'ASSOCIE') errFrom({ message: 'Compte associé : lecture seule', code: '42501' });
+    const { data: authU } = await supabase.auth.getUser();
+    const uid = authU.user?.id || null;
+    const rows = Array.isArray(body.entries) ? body.entries : [body];
+    const inserts = rows
+      .filter((r) => Number(r.amount) > 0)
+      .map((r) => ({
+        entry_date: String(r.entry_date || new Date().toISOString().slice(0, 10)).slice(0, 10),
+        entry_type: r.entry_type,
+        amount: roundMoney(Number(r.amount)),
+        teacher_id: r.teacher_id ? Number(r.teacher_id) : null,
+        note: r.note ? String(r.note).trim() : null,
+        created_by: uid,
+      }));
+    if (!inserts.length) errFrom({ message: 'Aucun montant valide à enregistrer.' });
+    const { error } = await supabase.from('daily_cash_entries').insert(inserts);
+    if (error) errFrom(error);
+    return { ok: true, count: inserts.length };
+  }
+
+  if (parts[0] === 'caisse' && /^\d+$/.test(parts[1] || '') && parts[2] === 'confirm' && method === 'POST') {
+    const user = await meRole();
+    if (user.role !== 'ADMIN') errFrom({ message: 'Réservé à la direction', code: '42501' });
+    const { data: authU } = await supabase.auth.getUser();
+    const { error } = await supabase
+      .from('daily_cash_entries')
+      .update({ confirmed_by: authU.user?.id || null, confirmed_at: new Date().toISOString() })
+      .eq('id', Number(parts[1]));
+    if (error) errFrom(error);
+    return { ok: true };
+  }
+
+  if (parts[0] === 'caisse' && /^\d+$/.test(parts[1] || '') && method === 'DELETE') {
+    const user = await meRole();
+    if (user.role === 'ASSOCIE') errFrom({ message: 'Compte associé : lecture seule', code: '42501' });
+    const { error } = await supabase.from('daily_cash_entries').delete().eq('id', Number(parts[1]));
+    if (error) errFrom(error);
+    return { ok: true };
+  }
+
+  // —— Absences ——
+  if (pathname === '/absences' && method === 'GET') {
+    const date = String(query.date || new Date().toISOString().slice(0, 10)).slice(0, 10);
+    const m = date.slice(0, 7);
+    const levelId = query.level_id ? Number(query.level_id) : null;
+    const subjectId = query.subject_id ? Number(query.subject_id) : null;
+
+    let q = supabase
+      .from('absences')
+      .select('id, absence_date, level_id, subject_id, student_id')
+      .gte('absence_date', `${m}-01`)
+      .lte('absence_date', `${m}-31`);
+    if (levelId) q = q.eq('level_id', levelId);
+    const { data, error } = await q;
+    if (error) {
+      if (isMissingRelationOrFn(error)) return { date, month: m, items: [], migrationPending: true };
+      errFrom(error);
+    }
+    const items = data || [];
+    const todayAbsentIds = items
+      .filter((a) => a.absence_date === date && (!subjectId || Number(a.subject_id) === subjectId))
+      .map((a) => Number(a.student_id));
+    return { date, month: m, items, today_absent_ids: todayAbsentIds, migrationPending: false };
+  }
+
+  if (pathname === '/absences/toggle' && method === 'POST') {
+    const user = await meRole();
+    if (user.role === 'ASSOCIE') errFrom({ message: 'Compte associé : lecture seule', code: '42501' });
+    const absenceDate = String(body.absence_date || new Date().toISOString().slice(0, 10)).slice(0, 10);
+    const levelId = Number(body.level_id);
+    const subjectId = Number(body.subject_id);
+    const studentId = Number(body.student_id);
+
+    if (body.absent) {
+      const { data: authU } = await supabase.auth.getUser();
+      const { error } = await supabase.from('absences').upsert(
+        {
+          absence_date: absenceDate,
+          level_id: levelId,
+          subject_id: subjectId,
+          student_id: studentId,
+          created_by: authU.user?.id || null,
+        },
+        { onConflict: 'absence_date,level_id,subject_id,student_id' }
+      );
+      if (error) errFrom(error);
+      return { ok: true, absent: true };
+    }
+
+    const { error } = await supabase
+      .from('absences')
+      .delete()
+      .eq('absence_date', absenceDate)
+      .eq('level_id', levelId)
+      .eq('subject_id', subjectId)
+      .eq('student_id', studentId);
+    if (error) errFrom(error);
+    return { ok: true, absent: false };
+  }
+
+  return undefined;
+}

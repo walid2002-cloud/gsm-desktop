@@ -17,6 +17,7 @@ import {
 } from '../logic/paymentSchedule.js';
 import { displayCycle } from '../utils/cycles.js';
 import { buildLevelSubjectBreakdown } from '../logic/subjectMonth.js';
+import { handleSupabaseApiV3 } from './supabaseApiV3.js';
 import {
   buildStudentsTemplateAoA,
   buildTeachersTemplateAoA,
@@ -2331,6 +2332,18 @@ export async function supabaseApi(path, options = {}) {
       return { ok: true };
     }
   }
+
+  const v3Result = await handleSupabaseApiV3({
+    pathname,
+    parts,
+    method,
+    query,
+    body,
+    meRole,
+    rpc,
+    payrollCtxFromFinance,
+  });
+  if (v3Result !== undefined) return v3Result;
 
   const e = new Error(`Non migré vers Supabase : ${method} ${pathname}`);
   e.status = 501;

@@ -18,6 +18,8 @@ import DeleteStudentButton from '../../components/shared/DeleteStudentButton';
 import LoadError from '../../components/shared/LoadError';
 import { formatMoney } from '../../utils/format';
 import { isIndependentLevel, levelsGroupedForSelect } from '../../utils/cycles';
+import EditStudentModal from '../../components/shared/EditStudentModal';
+import RegistrationFeeCheckbox from '../../components/shared/RegistrationFeeCheckbox';
 
 export default function SecretaryStudentsPage() {
   const location = useLocation();
@@ -47,6 +49,7 @@ export default function SecretaryStudentsPage() {
   const [importOpen, setImportOpen] = useState(false);
   const [subjectPicker, setSubjectPicker] = useState(null);
   const [levelSubjectChoices, setLevelSubjectChoices] = useState([]);
+  const [regFeesByStudent, setRegFeesByStudent] = useState({});
 
   const loadOverview = useCallback(async () => {
     setLoadingOverview(true);
@@ -67,8 +70,12 @@ export default function SecretaryStudentsPage() {
   }, []);
 
   const loadLevel = useCallback(async (levelId, m = month) => {
-    const data = await api(`/secretary/levels/${levelId}?month=${m}`);
+    const [data, feesRes] = await Promise.all([
+      api(`/secretary/levels/${levelId}?month=${m}`),
+      api(`/registration-fees?month=${encodeURIComponent(m)}`).catch(() => ({ byStudent: {} })),
+    ]);
     setLevelData(data);
+    setRegFeesByStudent(feesRes.byStudent || {});
   }, [month]);
 
   useEffect(() => {
@@ -222,8 +229,8 @@ export default function SecretaryStudentsPage() {
 
   function editStudentButton(st) {
     return (
-      <button type="button" className="btn secondary" onClick={() => openEdit(st)}>
-        Modifier
+      <button type="button" className="btn secondary" onClick={() => openEdit(st)}      >
+        Modifier l’élève
       </button>
     );
   }
@@ -463,7 +470,25 @@ export default function SecretaryStudentsPage() {
             paid={levelData.payment_lists?.paid || []}
             unpaid={levelData.payment_lists?.unpaid || []}
             overdue={levelData.payment_lists?.overdue_over_month || []}
-            renderNameExtra={subjectControls}
+            renderNameExtra={(st) => {
+              const sid = Number(st.student_id || st.id);
+              return (
+                <>
+                  {subjectControls(st)}
+                  <div style={{ marginTop: 4 }}>
+                    <RegistrationFeeCheckbox
+                      studentId={sid}
+                      studentName={st.full_name}
+                      month={month}
+                      checked={Boolean(regFeesByStudent[sid])}
+                      compact
+                      onChanged={() => loadLevel(selectedLevelId, month)}
+                      onError={(m) => setErr(m)}
+                    />
+                  </div>
+                </>
+              );
+            }}
             renderPaidActions={(st) => (
               <div className="action-group student-row-actions">
                 <button type="button" className="btn secondary" onClick={() => openProfile(st.student_id || st.id)}>
@@ -542,35 +567,22 @@ export default function SecretaryStudentsPage() {
       />
 
       {editOpen && editRow && (
-        <Modal title="Modifier élève" onClose={() => setEditOpen(false)}>
-          <form onSubmit={saveEdit}>
-            <div className="field">
-              <label>Nom complet</label>
-              <input value={editRow.full_name} onChange={(e) => setEditRow({ ...editRow, full_name: e.target.value })} required />
-            </div>
-            <div className="field">
-              <label>Téléphone</label>
-              <input value={editRow.student_phone || ''} onChange={(e) => setEditRow({ ...editRow, student_phone: e.target.value })} />
-            </div>
-            <div className="field">
-              <label>
-                {isIndependentLevel(levels.find((l) => l.id === Number(editRow.level_id)))
-                  ? 'Cours'
-                  : 'Niveau / filière'}
-              </label>
-              <select value={editRow.level_id} onChange={(e) => setEditRow({ ...editRow, level_id: Number(e.target.value) })} required>
-                {levelsGroupedForSelect(levels).map((g) => (
-                  <optgroup key={g.cycle} label={g.label}>
-                    {g.levels.map((l) => (
-                      <option key={l.id} value={l.id}>{l.name}</option>
-                    ))}
-                  </optgroup>
-                ))}
-              </select>
-            </div>
-            <button type="submit" className="btn">Enregistrer</button>
-          </form>
-        </Modal>
+        <EditStudentModal
+          open={editOpen}
+          onClose={() => {
+            setEditOpen(false);
+            setEditRow(null);
+          }}
+          student={editRow}
+          levels={levels}
+          currentMonth={month}
+          onSuccess={async (message) => {
+            setMsg(message || 'Élève modifié.');
+            await loadOverview();
+            if (selectedLevelId) await loadLevel(selectedLevelId, month);
+            if (profile?.student?.id === editRow.id) await openProfile(editRow.id, profileFromClass);
+          }}
+        />
       )}
 
       {profile && profileStudent && (
@@ -650,7 +662,7 @@ export default function SecretaryStudentsPage() {
                 setEditOpen(true);
               }}
             >
-              Modifier élève
+              Modifier l’élève
             </button>
             {profileStudent.continuation_status !== 'stopped' && (
               <button

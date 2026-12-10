@@ -39,6 +39,7 @@ export default function EncaissementsPage() {
   const [view, setView] = useState('monthly');
   const [month, setMonth] = useState(new Date().toISOString().slice(0, 7));
   const [overview, setOverview] = useState(null);
+  const [regFees, setRegFees] = useState({ total: 0, count: 0 });
   const [classData, setClassData] = useState(null);
   const [selectedLevelId, setSelectedLevelId] = useState(null);
   const [history, setHistory] = useState([]);
@@ -69,6 +70,9 @@ export default function EncaissementsPage() {
     api(`/class-analytics/monthly-overview?month=${month}`)
       .then(setOverview)
       .catch((e) => setErr(e.message));
+    api(`/registration-fees?month=${encodeURIComponent(month)}`)
+      .then(setRegFees)
+      .catch(() => setRegFees({ total: 0, count: 0 }));
   }, [month, view]);
 
   useEffect(() => {
@@ -125,10 +129,10 @@ export default function EncaissementsPage() {
       {view === 'monthly' && s && (
         <>
           <div className="grid cols-5 kpi-row">
-            <div className="card stat"><div className="label">Total attendu</div><div className="value">{formatMoney(s.expected_total)}</div></div>
-            <div className="card stat"><div className="label">Encaissé</div><div className="value">{formatMoney(s.collected_total)}</div></div>
-            <div className="card stat stat-warning"><div className="label">Reste</div><div className="value">{formatMoney(s.remaining_total)}</div></div>
-            <div className="card stat"><div className="label">À jour</div><div className="value">{s.students_paid} élèves</div></div>
+            <div className="card stat"><div className="label">Total attendu (cours)</div><div className="value">{formatMoney(s.expected_total)}</div></div>
+            <div className="card stat"><div className="label">Encaissé (cours)</div><div className="value">{formatMoney(s.collected_total)}</div></div>
+            <div className="card stat"><div className="label">Frais d’inscription ({regFees.count || 0})</div><div className="value">{formatMoney(regFees.total || 0)}</div></div>
+            <div className="card stat stat-warning"><div className="label">Reste (cours)</div><div className="value">{formatMoney(s.remaining_total)}</div></div>
             <div className="card stat stat-danger"><div className="label">En retard</div><div className="value">{s.students_late} élèves</div></div>
           </div>
           <p className="muted collection-rate-hint">{Math.round(Number(s.collection_rate) || 0)} % encaissé · {formatMonthLabel(month)}</p>

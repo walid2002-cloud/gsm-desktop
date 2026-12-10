@@ -4,6 +4,7 @@ import { api } from '../../api/client';
 import { formatDateFr } from '../../utils/whatsapp';
 import { useDataRefresh } from '../../context/DataRefreshContext';
 import { formatMoney } from '../../utils/format';
+import { computeFormulaDue, resolveFormulaSubjectIds } from '../../logic/formulas';
 
 export default function EnrollmentModal({
   open,
@@ -15,6 +16,10 @@ export default function EnrollmentModal({
   onSuccess,
 }) {
   const [subjects, setSubjects] = useState([]);
+  const [allSubjects, setAllSubjects] = useState([]);
+  const [formulaCatalog, setFormulaCatalog] = useState([]);
+  const [formulaSettings, setFormulaSettings] = useState({});
+  const [selectedFormula, setSelectedFormula] = useState('');
   const [subjectIds, setSubjectIds] = useState([]);
   const [monthlyPrice, setMonthlyPrice] = useState('');
   const [preview, setPreview] = useState(null);
@@ -30,6 +35,15 @@ export default function EnrollmentModal({
     api('/subjects/by-level/' + student.level_id)
       .then((r) => setSubjects(r.subjects || []))
       .catch(() => setSubjects([]));
+    api('/subjects')
+      .then((r) => setAllSubjects(r.subjects || []))
+      .catch(() => setAllSubjects([]));
+    api('/settings/formulas')
+      .then((r) => {
+        setFormulaCatalog(r.formulas || []);
+        setFormulaSettings(r.raw || {});
+      })
+      .catch(() => {});
   }, [open, student?.level_id]);
 
   useEffect(() => {
@@ -70,6 +84,7 @@ export default function EnrollmentModal({
   useEffect(() => {
     if (!open) {
       setSubjectIds([]);
+      setSelectedFormula('');
       setMonthlyPrice('');
       setPreview(null);
       setErr(null);
@@ -77,6 +92,20 @@ export default function EnrollmentModal({
   }, [open]);
 
   if (!open || !student) return null;
+
+  function selectFormula(code) {
+    setSelectedFormula(code);
+    setErr(null);
+    if (!code) return;
+    const ids = resolveFormulaSubjectIds(code, allSubjects);
+    if (ids.length) setSubjectIds(ids);
+    const due = computeFormulaDue(code, formulaSettings);
+    if (due.configured && due.dueAmount != null) {
+      setMonthlyPrice(String(due.dueAmount));
+    } else {
+      setMonthlyPrice('');
+    }
+  }
 
   function toggleSubject(id) {
     const set = new Set(subjectIds);
@@ -133,6 +162,37 @@ export default function EnrollmentModal({
       {err && <p className="form-error">{err}</p>}
 
       <form onSubmit={submit}>
+        {formulaCatalog.length > 0 && (
+          <div className="field">
+            <label>Formule Primaire / Communication / Français (optionnel)</label>
+            <div className="subject-chips">
+              <button
+                type="button"
+                className={`chip ${!selectedFormula ? 'active' : ''}`}
+                onClick={() => selectFormula('')}
+              >
+                Choix libre
+              </button>
+              {formulaCatalog.map((f) => (
+                <button
+                  key={f.code}
+                  type="button"
+                  className={`chip ${selectedFormula === f.code ? 'active' : ''}`}
+                  onClick={() => selectFormula(f.code)}
+                >
+                  {f.label}
+                  {f.configured ? ` · ${f.price} DH` : ' · tarif à renseigner'}
+                </button>
+              ))}
+            </div>
+            {selectedFormula && !computeFormulaDue(selectedFormula, formulaSettings).configured && (
+              <p className="form-error" style={{ marginTop: 6 }}>
+                {computeFormulaDue(selectedFormula, formulaSettings).warning}
+              </p>
+            )}
+          </div>
+        )}
+
         <div className="field">
           <label>Matières *</label>
           <div className="subject-chips">

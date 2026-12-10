@@ -20,6 +20,9 @@ import AdmLateStudents from './pages/admin/LateStudents';
 import AdmTeachersPayrollPage from './pages/admin/TeachersPayrollPage';
 import SalairesPage from './pages/admin/SalairesPage';
 import ChargesPage from './pages/shared/ChargesPage';
+import ProfsSuiviPage from './pages/shared/ProfsSuiviPage';
+import CaissePage from './pages/shared/CaissePage';
+import AbsencesPage from './pages/shared/AbsencesPage';
 import { useI18n } from './i18n/LanguageContext';
 
 function homeFor(role) {
@@ -44,26 +47,34 @@ export default function App() {
     { to: '/sec', label: t('nav.home') },
     { to: '/sec/eleves', label: t('nav.students') },
     { to: '/sec/paiements', label: t('nav.payments') },
+    { to: '/sec/profs', label: t('nav.profs') },
     { to: '/sec/alertes', label: t('nav.alerts'), badge: true },
     { to: '/sec/a-appeler', label: t('nav.toCall') },
     { to: '/sec/recus', label: t('nav.receipts') },
+    { to: '/sec/caisse', label: t('nav.caisse') },
     { to: '/sec/charges', label: t('nav.charges') },
+    { to: '/sec/absences', label: t('nav.absences') },
   ];
   const admLinks = associate
     ? [
         { to: '/adm', label: t('nav.home') },
         { to: '/adm/eleves', label: t('nav.students') },
+        { to: '/adm/profs-suivi', label: t('nav.profs') },
         { to: '/adm/finances', label: t('nav.finances') },
         { to: '/adm/salaires', label: t('nav.salaries') },
+        { to: '/adm/caisse', label: t('nav.caisse') },
       ]
     : [
         { to: '/adm', label: t('nav.home') },
         { to: '/adm/eleves', label: t('nav.students') },
+        { to: '/adm/profs-suivi', label: t('nav.profs') },
         { to: '/adm/profs', label: t('nav.teachers') },
         { to: '/adm/classes', label: t('nav.classes') },
         { to: '/adm/salaires', label: t('nav.salaries') },
         { to: '/adm/finances', label: t('nav.finances') },
+        { to: '/adm/caisse', label: t('nav.caisse') },
         { to: '/adm/charges', label: t('nav.charges') },
+        { to: '/adm/absences', label: t('nav.absences') },
         { to: '/adm/parametres', label: t('nav.settings') },
       ];
 
@@ -88,10 +99,13 @@ export default function App() {
         <Route path="eleves" element={<SecStudents />} />
         <Route path="inscriptions" element={<Navigate to="/sec/eleves" replace />} />
         <Route path="paiements" element={<SecPayments />} />
+        <Route path="profs" element={<ProfsSuiviPage />} />
         <Route path="alertes" element={<SecAlerts />} />
         <Route path="a-appeler" element={<SecCallList />} />
         <Route path="recus" element={<SecReceipts />} />
+        <Route path="caisse" element={<CaissePage />} />
         <Route path="charges" element={<ChargesPage />} />
+        <Route path="absences" element={<AbsencesPage />} />
       </Route>
       <Route
         path="/adm"
@@ -108,10 +122,13 @@ export default function App() {
         <Route path="paie-profs" element={<AdmTeachersPayrollPage defaultView="all" />} />
         <Route path="salaires" element={<SalairesPage />} />
         <Route path="eleves" element={<AdmStudents />} />
+        <Route path="profs-suivi" element={<ProfsSuiviPage />} />
         <Route path="profs" element={<AdmTeachers />} />
         <Route path="classes" element={<AdmClassAnalytics />} />
         <Route path="finances" element={<AdmFinances />} />
+        <Route path="caisse" element={<CaissePage />} />
         <Route path="charges" element={<ChargesPage />} />
+        <Route path="absences" element={<AbsencesPage />} />
         <Route path="parametres" element={<AdmSettings />} />
         <Route path="paiements" element={<Navigate to="/adm/finances?tab=encaissements" replace />} />
         <Route path="finances/charges" element={<Navigate to="/adm/charges" replace />} />

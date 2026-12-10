@@ -6,6 +6,7 @@ import { formatDateFr, latePaymentReminderMessage, openWhatsApp } from '../../ut
 import StudentSubjectsPanel from './StudentSubjectsPanel';
 import ReportActions from '../shared/ReportActions';
 import { buildStudentReportPath } from '../../utils/reportPdf';
+import { detectFormulaFromSubscription } from '../../logic/formulas';
 
 export default function AdminStudentDetailModal({
   detail,
@@ -25,6 +26,12 @@ export default function AdminStudentDetailModal({
   const student = detail.student;
   const activeSub = (detail.subscriptions || []).find((s) => s.status === 'active');
   const lastPayment = activeSub?.payments?.[0];
+  const detectedFormula = activeSub
+    ? detectFormulaFromSubscription(
+        activeSub,
+        (activeSub.subject_lines || []).map((l) => l.subject_name)
+      )
+    : null;
 
   return (
     <Modal wide title={student.full_name} onClose={onClose}>
@@ -66,6 +73,16 @@ export default function AdminStudentDetailModal({
         <h4>Inscription</h4>
         {activeSub ? (
           <>
+            {detectedFormula && (
+              <p style={{ marginTop: 0 }}>
+                <span className="badge info">{detectedFormula.label}</span>{' '}
+                {detectedFormula.isPack && (
+                  <span className="muted" style={{ fontSize: 13 }}>
+                    ({detectedFormula.components.map((c) => c.label).join(' + ')})
+                  </span>
+                )}
+              </p>
+            )}
             <p><strong>{Number(activeSub.total_price).toFixed(0)} DH / mois</strong></p>
             <p>Prochaine échéance : {formatDateFr(activeSub.due_date)}</p>
             <p>
@@ -160,7 +177,7 @@ export default function AdminStudentDetailModal({
         <ReportActions apiPath={buildStudentReportPath(student.id)} />
         {onEdit && (
           <button type="button" className="btn secondary" onClick={() => onEdit(student)}>
-            Modifier élève
+            Modifier l’élève
           </button>
         )}
         {onArchive && (

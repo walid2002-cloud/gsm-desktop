@@ -4,9 +4,11 @@ import { API_BASE, api, apiDownload, getToken } from '../../api/client';
 import AdmUsers from './Users';
 import AdmActivity from './Activity';
 import AdmSubjects from './Subjects';
+import FormulasSettingsTab from './FormulasSettingsTab';
 
 const TABS = [
   { id: 'general', label: 'Général' },
+  { id: 'formulas', label: 'Formules & Associés' },
   { id: 'users', label: 'Utilisateurs' },
   { id: 'classes', label: 'Classes & matières' },
   { id: 'backup', label: 'Sauvegarde' },
@@ -156,6 +158,7 @@ export default function AdmSettings() {
         </div>
       )}
 
+      {tab === 'formulas' && <FormulasSettingsTab />}
       {tab === 'users' && <AdmUsers embedded />}
       {tab === 'classes' && <AdmSubjects embedded />}
       {tab === 'journal' && <AdmActivity embedded />}

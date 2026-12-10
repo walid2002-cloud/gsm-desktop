@@ -1,6 +1,8 @@
 import React from 'react';
 import { Navigate, useSearchParams } from 'react-router-dom';
 import EncaissementsPage from './EncaissementsPage';
+import BilanPage from './BilanPage';
+import ComparaisonPage from './ComparaisonPage';
 import MonthlyClosurePage from './MonthlyClosurePage';
 import DebtsPage from './DebtsPage';
 import TeachersPayrollPage from './TeachersPayrollPage';
@@ -10,6 +12,8 @@ import { useI18n } from '../../i18n/LanguageContext';
 
 const TABS = [
   { id: 'encaissements', labelKey: 'finances.collections' },
+  { id: 'bilan', label: 'Bilan' },
+  { id: 'comparaison', label: 'Comparaison' },
   { id: 'cloture', labelKey: 'finances.closure' },
   { id: 'dettes', labelKey: 'finances.debts' },
   { id: 'paie-prof', labelKey: 'finances.payroll' },
@@ -18,6 +22,8 @@ const TABS = [
 
 const SUBTITLES = {
   encaissements: 'Encaissements mensuels par classe et historique.',
+  bilan: 'Recettes cours, frais d’inscription séparés, salaires, charges et net du centre.',
+  comparaison: 'Évolution des mois côte à côte.',
   cloture: 'Figez les montants du mois et contrôlez les corrections.',
   dettes: 'Dettes détaillées mois par mois, sans fusion des montants.',
   'paie-prof': 'Rémunérations dues et versements aux professeurs.',
@@ -49,13 +55,15 @@ export default function AdmFinances() {
             className={`tab-btn ${tab === tabDef.id ? 'active' : ''}`}
             onClick={() => setParams({ tab: tabDef.id })}
           >
-            {t(tabDef.labelKey)}
+            {tabDef.label || t(tabDef.labelKey)}
           </button>
         ))}
       </div>
 
       <div className="tab-panel">
         {tab === 'encaissements' && <EncaissementsPage />}
+        {tab === 'bilan' && <BilanPage />}
+        {tab === 'comparaison' && <ComparaisonPage />}
         {tab === 'cloture' && <MonthlyClosurePage />}
         {tab === 'dettes' && <DebtsPage />}
         {tab === 'paie-prof' && <TeachersPayrollPage defaultView="all" embedded />}

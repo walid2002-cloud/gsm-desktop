@@ -17,6 +17,8 @@ import LoadError from '../../components/shared/LoadError';
 import DeleteStudentButton from '../../components/shared/DeleteStudentButton';
 import { CYCLE_LABELS, isIndependentLevel, levelsGroupedForSelect } from '../../utils/cycles';
 import { useAuth } from '../../auth/AuthContext';
+import EditStudentModal from '../../components/shared/EditStudentModal';
+import RegistrationFeeCheckbox from '../../components/shared/RegistrationFeeCheckbox';
 
 function monthTitle(ym) {
   const [y, m] = String(ym || '').split('-');
@@ -53,6 +55,7 @@ export default function AdminStudentsPage() {
   const [editEnrollment, setEditEnrollment] = useState(null);
   const [importOpen, setImportOpen] = useState(false);
   const [reportMonth, setReportMonth] = useState(new Date().toISOString().slice(0, 7));
+  const [regFeesByStudent, setRegFeesByStudent] = useState({});
 
   const [addForm, setAddForm] = useState({
     full_name: '',
@@ -82,8 +85,12 @@ export default function AdminStudentsPage() {
 
   const loadLevel = useCallback(async (levelId, month) => {
     const m = month || new Date().toISOString().slice(0, 7);
-    const data = await api(`/students/level/${levelId}?month=${encodeURIComponent(m)}`);
+    const [data, feesRes] = await Promise.all([
+      api(`/students/level/${levelId}?month=${encodeURIComponent(m)}`),
+      api(`/registration-fees?month=${encodeURIComponent(m)}`).catch(() => ({ byStudent: {} })),
+    ]);
     setLevelData(data);
+    setRegFeesByStudent(feesRes.byStudent || {});
   }, []);
 
   useEffect(() => {
@@ -634,14 +641,15 @@ export default function AdminStudentsPage() {
                   {!readOnly && <th>Matières</th>}
                   {!readOnly && <th>Statut paiement</th>}
                   {readOnly && <th>Tél. élève</th>}
-                  {readOnly && <th>Tél. parent</th>}
+                  {readOnly &&                   <th>Tél. parent</th>}
                   {!readOnly && <th>Prochaine échéance</th>}
+                  <th>Frais inscr.</th>
                   <th>Action</th>
                 </tr>
               </thead>
               <tbody>
                 {filteredStudents.length === 0 && (
-                  <tr><td colSpan={readOnly ? 5 : 5} className="empty-state">Aucun élève dans cette classe.</td></tr>
+                  <tr><td colSpan={6} className="empty-state">Aucun élève dans cette classe.</td></tr>
                 )}
                 {filteredStudents.map((s) => (
                   <tr key={s.id}>
@@ -675,6 +683,18 @@ export default function AdminStudentsPage() {
                     {readOnly && <td>{s.parent_phone || '—'}</td>}
                     {!readOnly && <td>{s.subscription_due ? formatDateFr(s.subscription_due) : '—'}</td>}
                     <td>
+                      <RegistrationFeeCheckbox
+                        studentId={s.id}
+                        studentName={s.full_name}
+                        month={reportMonth}
+                        checked={Boolean(regFeesByStudent[Number(s.id)])}
+                        readOnly={readOnly}
+                        compact
+                        onChanged={() => loadLevel(selectedLevelId, reportMonth)}
+                        onError={(m) => setErr(m)}
+                      />
+                    </td>
+                    <td>
                       <div className="action-group student-row-actions">
                         <button type="button" className="btn secondary allow-readonly" onClick={() => openDetail(s.id, 'class')}>
                           Voir
@@ -688,7 +708,7 @@ export default function AdminStudentsPage() {
                               setEditOpen(true);
                             }}
                           >
-                            Modifier
+                            Modifier l’élève
                           </button>
                         )}
                         {!readOnly && deleteStudentButton(s)}
@@ -764,35 +784,21 @@ export default function AdminStudentsPage() {
       )}
 
       {editOpen && editRow && (
-        <Modal title="Modifier élève" onClose={() => setEditOpen(false)}>
-          <form onSubmit={saveEdit}>
-            <div className="field">
-              <label>Nom complet</label>
-              <input value={editRow.full_name} onChange={(e) => setEditRow({ ...editRow, full_name: e.target.value })} required />
-            </div>
-            <div className="field">
-              <label>Téléphone</label>
-              <input value={editRow.student_phone || ''} onChange={(e) => setEditRow({ ...editRow, student_phone: e.target.value })} />
-            </div>
-            <div className="field">
-              <label>
-                {isIndependentLevel(levels.find((l) => l.id === Number(editRow.level_id)))
-                  ? 'Cours'
-                  : 'Niveau / filière'}
-              </label>
-              <select value={editRow.level_id} onChange={(e) => setEditRow({ ...editRow, level_id: Number(e.target.value) })} required>
-                {levelsGroupedForSelect(levels).map((g) => (
-                  <optgroup key={g.cycle} label={g.label}>
-                    {g.levels.map((l) => (
-                      <option key={l.id} value={l.id}>{l.name}</option>
-                    ))}
-                  </optgroup>
-                ))}
-              </select>
-            </div>
-            <button type="submit" className="btn">Enregistrer</button>
-          </form>
-        </Modal>
+        <EditStudentModal
+          open={editOpen}
+          onClose={() => {
+            setEditOpen(false);
+            setEditRow(null);
+          }}
+          student={editRow}
+          levels={levels}
+          currentMonth={reportMonth}
+          onSuccess={async (message) => {
+            setMsg(message || 'Élève modifié.');
+            await refreshAll();
+            if (detail?.student?.id === editRow.id) await openDetail(editRow.id, detailContext);
+          }}
+        />
       )}
 
       {detail && (
