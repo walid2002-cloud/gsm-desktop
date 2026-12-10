@@ -20,6 +20,7 @@ import { formatMoney } from '../../utils/format';
 import { isIndependentLevel, levelsGroupedForSelect } from '../../utils/cycles';
 import EditStudentModal from '../../components/shared/EditStudentModal';
 import RegistrationFeeCheckbox from '../../components/shared/RegistrationFeeCheckbox';
+import { detectFormulaFromSubscription } from '../../logic/formulas';
 
 export default function SecretaryStudentsPage() {
   const location = useLocation();
@@ -593,7 +594,10 @@ export default function SecretaryStudentsPage() {
             </div>
           )}
           <div className="profile-header">
-            <p className="profile-level">{profileStudent.level_name}</p>
+            <p className="profile-level">
+              {profileStudent.level_name}
+              {profileStudent.notes ? ` · ${profileStudent.notes}` : ''}
+            </p>
             <p className="profile-phone">{profileStudent.student_phone || '—'}</p>
           </div>
 
@@ -601,6 +605,17 @@ export default function SecretaryStudentsPage() {
             <h4>Inscription</h4>
             {activeSub ? (
               <>
+                {(() => {
+                  const f = detectFormulaFromSubscription(
+                    activeSub,
+                    (activeSub.subject_lines || []).map((l) => l.subject_name)
+                  );
+                  return f ? (
+                    <p style={{ marginTop: 0 }}>
+                      <span className="badge info">{f.displayLabel || f.label}</span>
+                    </p>
+                  ) : null;
+                })()}
                 {subjectControls({
                   ...profileStudent,
                   student_id: profileStudent.id,

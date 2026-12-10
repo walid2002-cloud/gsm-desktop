@@ -14,9 +14,9 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_payments_idempotency_key
   ON public.payments (idempotency_key)
   WHERE idempotency_key IS NOT NULL;
 
--- Tarif par défaut du Pack Français + Communication (400 DH)
+-- Tarif par défaut du Pack Primaire + Communication (400 DH)
 INSERT INTO public.settings (key, value)
-VALUES ('pricing.formula_francais_communication', '400')
+VALUES ('pricing.formula_primaire_communication', '400')
 ON CONFLICT (key) DO NOTHING;
 
 -- 2. Table des frais d'inscription (50 DH), séparée des cours

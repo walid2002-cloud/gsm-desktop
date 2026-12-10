@@ -6,6 +6,7 @@ import { formatLevelShort, PAY_LABEL } from './constants';
 import { printReceipt } from '../../utils/receiptPrint';
 import { useDataRefresh } from '../../context/DataRefreshContext';
 import { isIndependentLevel, levelsGroupedForSelect } from '../../utils/cycles';
+import { computeFormulaDue, resolveFormulaSubjectIds } from '../../logic/formulas';
 
 function emptyForm() {
   return {
@@ -36,6 +37,10 @@ export default function AddStudentWithEnrollmentModal({
   const nameRef = useRef(null);
   const [form, setForm] = useState(emptyForm);
   const [subjects, setSubjects] = useState([]);
+  const [allSubjects, setAllSubjects] = useState([]);
+  const [formulaCatalog, setFormulaCatalog] = useState([]);
+  const [formulaSettings, setFormulaSettings] = useState({});
+  const [selectedFormula, setSelectedFormula] = useState('');
   const [subjectsLoading, setSubjectsLoading] = useState(false);
   const [preview, setPreview] = useState(null);
   const [err, setErr] = useState(null);
@@ -62,10 +67,20 @@ export default function AddStudentWithEnrollmentModal({
     if (!open) return;
     setForm(emptyForm());
     setSubjects([]);
+    setSelectedFormula('');
     setPreview(null);
     setErr(null);
     setPhoneDup(null);
     setSuccess(null);
+    api('/subjects')
+      .then((r) => setAllSubjects(r.subjects || []))
+      .catch(() => setAllSubjects([]));
+    api('/settings/formulas')
+      .then((r) => {
+        setFormulaCatalog(r.formulas || []);
+        setFormulaSettings(r.raw || {});
+      })
+      .catch(() => {});
     setTimeout(() => nameRef.current?.focus(), 50);
   }, [open]);
 
@@ -79,6 +94,18 @@ export default function AddStudentWithEnrollmentModal({
     api(`/subjects/by-level/${form.level_id}`)
       .then((r) => {
         const list = r.subjects || [];
+        if (selectedFormula === 'pack_primaire_communication') {
+          const packIds = resolveFormulaSubjectIds('pack_primaire_communication', allSubjects);
+          const merged = [...list];
+          for (const s of allSubjects) {
+            if (packIds.includes(Number(s.id)) && !merged.some((x) => Number(x.id) === Number(s.id))) {
+              merged.push(s);
+            }
+          }
+          setSubjects(merged);
+          setForm((f) => ({ ...f, subjectIds: packIds }));
+          return;
+        }
         setSubjects(list);
         const level = levels.find((l) => l.id === Number(form.level_id));
         if (isIndependentLevel(level) && list.length) {
@@ -115,6 +142,24 @@ export default function AddStudentWithEnrollmentModal({
     }, 400);
     return () => clearTimeout(t);
   }, [open, form.student_phone]);
+
+  function selectFormula(code) {
+    setSelectedFormula(code);
+    setErr(null);
+    if (!code) return;
+    const targetLevel =
+      code === 'communication_seule'
+        ? levels.find((l) => l.cycle === 'independant' || /communication/i.test(l.name))
+        : levels.find((l) => l.cycle === 'primaire' || /primaire/i.test(l.name));
+    const ids = resolveFormulaSubjectIds(code, allSubjects);
+    const due = computeFormulaDue(code, formulaSettings);
+    setForm((f) => ({
+      ...f,
+      level_id: targetLevel ? String(targetLevel.id) : f.level_id,
+      subjectIds: ids.length ? ids : f.subjectIds,
+      monthly_price: due.configured && due.dueAmount != null ? String(due.dueAmount) : '',
+    }));
+  }
 
   function toggleSubject(id) {
     setForm((f) => {
@@ -296,6 +341,39 @@ export default function AddStudentWithEnrollmentModal({
             disabled={!!phoneDup}
           />
         </div>
+
+        {formulaCatalog.length > 0 && (
+          <div className="field">
+            <label>Formule Primaire / Communication (optionnel)</label>
+            <div className="subject-chips">
+              <button
+                type="button"
+                className={`subject-chip ${!selectedFormula ? 'active' : ''}`}
+                onClick={() => selectFormula('')}
+                disabled={!!phoneDup}
+              >
+                Autre niveau / libre
+              </button>
+              {formulaCatalog.map((f) => (
+                <button
+                  key={f.code}
+                  type="button"
+                  className={`subject-chip ${selectedFormula === f.code ? 'active' : ''}`}
+                  onClick={() => selectFormula(f.code)}
+                  disabled={!!phoneDup}
+                >
+                  {f.label}
+                  {f.configured ? ` · ${f.price} DH` : ' · tarif à renseigner'}
+                </button>
+              ))}
+            </div>
+            {selectedFormula && !computeFormulaDue(selectedFormula, formulaSettings).configured && (
+              <p className="form-error" style={{ marginTop: 6 }}>
+                {computeFormulaDue(selectedFormula, formulaSettings).warning}
+              </p>
+            )}
+          </div>
+        )}
 
         <div className="field">
           <label>{isIndependentLevel(selectedLevel) ? 'Cours *' : 'Niveau / filière *'}</label>

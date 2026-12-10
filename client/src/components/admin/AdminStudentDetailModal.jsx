@@ -63,7 +63,11 @@ export default function AdminStudentDetailModal({
               </div>
             )}
           </div>
-          <div><span className="muted">Niveau</span><br />{student.level_name}</div>
+          <div>
+            <span className="muted">Niveau</span><br />
+            {student.level_name}
+            {student.notes ? ` · ${student.notes}` : ''}
+          </div>
           <div><span className="muted">Statut</span><br />{student.status}</div>
           <div><span className="muted">Entrée</span><br />{formatDateFr(student.enrollment_date || student.created_at)}</div>
         </div>
@@ -75,12 +79,7 @@ export default function AdminStudentDetailModal({
           <>
             {detectedFormula && (
               <p style={{ marginTop: 0 }}>
-                <span className="badge info">{detectedFormula.label}</span>{' '}
-                {detectedFormula.isPack && (
-                  <span className="muted" style={{ fontSize: 13 }}>
-                    ({detectedFormula.components.map((c) => c.label).join(' + ')})
-                  </span>
-                )}
+                <span className="badge info">{detectedFormula.displayLabel || detectedFormula.label}</span>
               </p>
             )}
             <p><strong>{Number(activeSub.total_price).toFixed(0)} DH / mois</strong></p>

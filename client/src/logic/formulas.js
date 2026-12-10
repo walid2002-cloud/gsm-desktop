@@ -1,17 +1,17 @@
 /**
- * Formules Primaire, Communication et Français — GSM Mohammedia.
+ * Formules d’inscription Primaire & Communication — GSM Mohammedia.
  *
- * Règles :
- * - Pack Français + Communication : 400 DH (appliqué une seule fois pour les 2 composantes).
- * - Primaire seul, Communication seule, Pack Primaire + Communication : utilisent les tarifs
- *   configurés dans Réglages (clé `pricing.formula_*`). Si un tarif manque, aucun encaissement
- *   automatique ne doit être généré.
+ * Trois options distinctes :
+ * 1. Primaire seul — au tarif configuré dans Réglages (`pricing.formula_primaire_seul`).
+ * 2. Communication seule — au tarif configuré dans Réglages (`pricing.formula_communication_seule`).
+ * 3. Pack Primaire + Communication — 400 DH / mois au total (appliqué une seule fois pour les deux activités).
  */
 
 export const FORMULA_DEFS = [
   {
     code: 'primaire_seul',
     label: 'Primaire seul',
+    displayLabel: 'Primaire seul',
     settingKey: 'pricing.formula_primaire_seul',
     defaultPrice: null,
     isPack: false,
@@ -22,6 +22,7 @@ export const FORMULA_DEFS = [
   {
     code: 'communication_seule',
     label: 'Communication seule',
+    displayLabel: 'Communication seule',
     settingKey: 'pricing.formula_communication_seule',
     defaultPrice: null,
     isPack: false,
@@ -30,23 +31,11 @@ export const FORMULA_DEFS = [
     components: [{ label: 'Communication', subjectMatches: ['communication'] }],
   },
   {
-    code: 'pack_francais_communication',
-    label: 'Pack Français + Communication',
-    settingKey: 'pricing.formula_francais_communication',
-    defaultPrice: 400,
-    isPack: true,
-    levelCycle: null,
-    levelNameMatch: ['communication', 'primaire', 'collège', 'tronc', 'bac'],
-    components: [
-      { label: 'Français', subjectMatches: ['français', 'francais'] },
-      { label: 'Communication', subjectMatches: ['communication'] },
-    ],
-  },
-  {
     code: 'pack_primaire_communication',
     label: 'Pack Primaire + Communication',
+    displayLabel: 'Primaire + Communication',
     settingKey: 'pricing.formula_primaire_communication',
-    defaultPrice: null,
+    defaultPrice: 400,
     isPack: true,
     levelCycle: 'primaire',
     levelNameMatch: ['primaire', 'communication'],
@@ -71,17 +60,19 @@ export function getFormulaDef(code) {
 
 /**
  * Résout le tarif configuré pour une formule à partir du dictionnaire `settings` (`{ key: value }`).
- * Ne renvoie jamais un tarif inventé : si absent ou <= 0, `configured` vaut false et `price` vaut null.
+ * Pack Primaire + Communication = 400 DH par défaut.
+ * Pour Primaire seul / Communication seule : utilise le tarif configuré ; si absent, `configured: false`.
  */
 export function resolveFormulaPrice(code, settings = {}) {
   const def = getFormulaDef(code);
-  if (!def) return { configured: false, price: null, label: '', isPack: false };
+  if (!def) return { configured: false, price: null, label: '', displayLabel: '', isPack: false };
   const raw = settings?.[def.settingKey];
   const parsed = raw !== undefined && raw !== null && String(raw).trim() !== '' ? Number(raw) : def.defaultPrice;
   if (parsed != null && Number.isFinite(parsed) && parsed > 0) {
     return {
       code: def.code,
       label: def.label,
+      displayLabel: def.displayLabel,
       isPack: def.isPack,
       components: def.components.map((c) => c.label),
       configured: true,
@@ -91,6 +82,7 @@ export function resolveFormulaPrice(code, settings = {}) {
   return {
     code: def.code,
     label: def.label,
+    displayLabel: def.displayLabel,
     isPack: def.isPack,
     components: def.components.map((c) => c.label),
     configured: false,
@@ -126,7 +118,7 @@ export function resolveFormulaSubjectIds(code, allSubjects = []) {
 
 /**
  * Calcule le montant dû d'une formule :
- * - Un pack applique son prix UNE SEULE FOIS même s'il comporte 2 composantes.
+ * - Pack Primaire + Communication applique un seul montant de 400 DH pour les deux activités.
  * - Si le tarif manque, retourne `canCollect: false` et `dueAmount: null`.
  */
 export function computeFormulaDue(code, settings = {}) {
@@ -161,9 +153,7 @@ export function detectFormulaFromSubscription(sub, subjectNames = []) {
   const names = subjectNames.map(norm);
   const hasPrim = names.some((n) => n === 'prim' || n.includes('primaire'));
   const hasComm = names.some((n) => n.includes('communication'));
-  const hasFr = names.some((n) => n === 'francais' || n.includes('francais'));
   if (hasPrim && hasComm) return getFormulaDef('pack_primaire_communication');
-  if (hasFr && hasComm) return getFormulaDef('pack_francais_communication');
   if (hasComm && names.length === 1) return getFormulaDef('communication_seule');
   if (hasPrim && names.length === 1) return getFormulaDef('primaire_seul');
   return null;

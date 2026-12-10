@@ -25,26 +25,31 @@ function test(name, fn) {
   console.log(`✓ ${name}`);
 }
 
-// 1. Formules Primaire, Communication & Français
-test('4 formules : Pack Français + Communication = 400 DH appliqué une seule fois', () => {
+// 1. Formules Primaire & Communication (3 options distinctes)
+test('3 formules : Pack Primaire + Communication = 400 DH appliqué une seule fois', () => {
   const catalog = getFormulaCatalog({});
-  assert.equal(catalog.length, 4);
-  const frComm = computeFormulaDue('pack_francais_communication', {});
-  assert.equal(frComm.configured, true);
-  assert.equal(frComm.dueAmount, 400);
-  assert.equal(frComm.components.length, 2);
-  assert.equal(frComm.canCollect, true);
+  assert.equal(catalog.length, 3);
+  assert.deepEqual(
+    catalog.map((f) => f.code),
+    ['primaire_seul', 'communication_seule', 'pack_primaire_communication']
+  );
+  const pack = computeFormulaDue('pack_primaire_communication', {});
+  assert.equal(pack.configured, true);
+  assert.equal(pack.dueAmount, 400);
+  assert.equal(pack.displayLabel, 'Primaire + Communication');
+  assert.equal(pack.components.length, 2);
+  assert.equal(pack.canCollect, true);
 
-  const subjIds = resolveFormulaSubjectIds('pack_francais_communication', [
+  const subjIds = resolveFormulaSubjectIds('pack_primaire_communication', [
     { id: 3, name: 'Français' },
     { id: 255, name: 'Communication' },
     { id: 256, name: 'Prim' },
   ]);
-  assert.deepEqual(subjIds, [3, 255]);
+  assert.deepEqual(subjIds, [256, 255]);
 });
 
 test('Formules sans tarif configuré : avertissement et aucun encaissement automatique', () => {
-  for (const code of ['primaire_seul', 'communication_seule', 'pack_primaire_communication']) {
+  for (const code of ['primaire_seul', 'communication_seule']) {
     const due = computeFormulaDue(code, {});
     assert.equal(due.configured, false);
     assert.equal(due.dueAmount, null);
@@ -53,6 +58,7 @@ test('Formules sans tarif configuré : avertissement et aucun encaissement autom
   }
   const detected = detectFormulaFromSubscription({ notes: '[formule:pack_primaire_communication]' }, []);
   assert.equal(detected.code, 'pack_primaire_communication');
+  assert.equal(detected.displayLabel, 'Primaire + Communication');
 });
 
 // 2. Correction de filière / niveau
