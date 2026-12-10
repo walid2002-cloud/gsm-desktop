@@ -759,17 +759,22 @@ async function buildStudentsOverviewPayload() {
     if (!countMap[lid]) countMap[lid] = { student_count: 0 };
     countMap[lid].student_count += 1;
   }
-  const cycleOrder = ['lycee', 'college', 'primaire', 'independant'];
+  const cycleOrder = ['lycee', 'college', 'primaire_communication'];
   const cycleLabels = {
-    primaire: 'Primaire',
-    college: 'Collège',
     lycee: 'Lycée',
-    independant: 'Cours indépendants',
+    college: 'Collège',
+    primaire_communication: 'Primaire & Communication',
+  };
+  const mapLevelToOverviewCycle = (l) => {
+    if (l.cycle === 'primaire' || l.cycle === 'independant' || /communication/i.test(l.name || '')) {
+      return 'primaire_communication';
+    }
+    return l.cycle;
   };
   const cycles = cycleOrder
     .map((cycleId) => {
       const cycleLevels = (levels || [])
-        .filter((l) => (l.cycle === 'independant' || l.name === 'Communication' ? 'independant' : l.cycle) === cycleId)
+        .filter((l) => mapLevelToOverviewCycle(l) === cycleId)
         .map((lev) => ({
           id: lev.id,
           name: lev.name,

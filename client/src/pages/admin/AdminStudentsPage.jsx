@@ -19,6 +19,7 @@ import { CYCLE_LABELS, isIndependentLevel, levelsGroupedForSelect } from '../../
 import { useAuth } from '../../auth/AuthContext';
 import EditStudentModal from '../../components/shared/EditStudentModal';
 import RegistrationFeeCheckbox from '../../components/shared/RegistrationFeeCheckbox';
+import { detectFormulaFromSubscription } from '../../logic/formulas';
 
 function monthTitle(ym) {
   const [y, m] = String(ym || '').split('-');
@@ -37,6 +38,8 @@ export default function AdminStudentsPage() {
   const [levelData, setLevelData] = useState(null);
   const [levels, setLevels] = useState([]);
   const [payFilter, setPayFilter] = useState('');
+  const [combinedStudents, setCombinedStudents] = useState([]);
+  const [combinedFormulaFilter, setCombinedFormulaFilter] = useState('');
   const [searchQ, setSearchQ] = useState('');
   const [searchResults, setSearchResults] = useState([]);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -155,6 +158,47 @@ export default function AdminStudentsPage() {
     [overview, selectedCycle]
   );
 
+  useEffect(() => {
+    if (view !== 'cycle' || cycleData?.id !== 'primaire_communication') {
+      setCombinedStudents([]);
+      setCombinedFormulaFilter('');
+      return;
+    }
+    let cancelled = false;
+    Promise.all((cycleData.levels || []).map((l) => api('/students/by-level/' + l.id).catch(() => null)))
+      .then((results) => {
+        if (cancelled) return;
+        const seen = new Set();
+        const merged = [];
+        for (const res of results) {
+          if (!res?.students) continue;
+          for (const s of res.students) {
+            if (seen.has(s.id)) continue;
+            seen.add(s.id);
+            const names = Array.isArray(s.subject_names) ? s.subject_names : [];
+            const detected = detectFormulaFromSubscription(
+              { notes: s.subscription_notes || '', level_name: res.level?.name || '' },
+              names
+            );
+            merged.push({
+              ...s,
+              _levelName: res.level?.name || '',
+              _formulaCode: detected?.code || (/comm/i.test(res.level?.name || '') ? 'communication_seule' : 'primaire_seul'),
+              _formulaLabel: detected?.displayLabel || (/comm/i.test(res.level?.name || '') ? 'Communication seule' : 'Primaire seul'),
+            });
+          }
+        }
+        merged.sort((a, b) => String(a.full_name || '').localeCompare(String(b.full_name || ''), 'fr'));
+        setCombinedStudents(merged);
+      });
+    return () => { cancelled = true; };
+  }, [view, cycleData]);
+
+  const filteredCombinedStudents = useMemo(() => {
+    if (!combinedFormulaFilter) return combinedStudents;
+    return combinedStudents.filter((s) => s._formulaCode === combinedFormulaFilter);
+  }, [combinedStudents, combinedFormulaFilter]);
+
   const filteredStudents = useMemo(() => {
     const list = levelData?.students || [];
     if (!payFilter) return list;
@@ -192,7 +236,8 @@ export default function AdminStudentsPage() {
   }
 
   function backFromClass() {
-    const cycle = selectedCycle || levelData?.level?.cycle;
+    const rawCycle = selectedCycle || levelData?.level?.cycle;
+    const cycle = rawCycle === 'primaire' || rawCycle === 'independant' ? 'primaire_communication' : rawCycle;
     if (cycle) setSelectedCycle(cycle);
     setView('cycle');
   }
@@ -563,7 +608,9 @@ export default function AdminStudentsPage() {
                 <div className="hub-card-number">{cycle.student_count}</div>
                 <p className="hub-card-label">élève{cycle.student_count !== 1 ? 's' : ''}</p>
                 <p className="hub-card-meta">
-                  {cycle.id === 'independant'
+                  {cycle.id === 'primaire_communication'
+                    ? 'Primaire · Communication'
+                    : cycle.id === 'independant'
                     ? `${cycle.level_count} cours`
                     : `${cycle.level_count} niveau${cycle.level_count !== 1 ? 'x' : ''}`}
                 </p>
@@ -582,6 +629,86 @@ export default function AdminStudentsPage() {
           <div className="hub-class-grid">
             {cycleData.levels.map(renderLevelCard)}
           </div>
+
+          {cycleData.id === 'primaire_communication' && combinedStudents.length > 0 && (
+            <div style={{ marginTop: 20 }}>
+              <div className="filters-bar card" style={{ marginBottom: 12 }}>
+                <button
+                  type="button"
+                  className={`btn btn-sm ${combinedFormulaFilter === '' ? '' : 'secondary'}`}
+                  onClick={() => setCombinedFormulaFilter('')}
+                >
+                  Tous ({combinedStudents.length})
+                </button>
+                <button
+                  type="button"
+                  className={`btn btn-sm ${combinedFormulaFilter === 'primaire_seul' ? '' : 'secondary'}`}
+                  onClick={() => setCombinedFormulaFilter('primaire_seul')}
+                >
+                  Primaire seul ({combinedStudents.filter((s) => s._formulaCode === 'primaire_seul').length})
+                </button>
+                <button
+                  type="button"
+                  className={`btn btn-sm ${combinedFormulaFilter === 'communication_seule' ? '' : 'secondary'}`}
+                  onClick={() => setCombinedFormulaFilter('communication_seule')}
+                >
+                  Communication seule ({combinedStudents.filter((s) => s._formulaCode === 'communication_seule').length})
+                </button>
+                <button
+                  type="button"
+                  className={`btn btn-sm ${combinedFormulaFilter === 'pack_primaire_communication' ? '' : 'secondary'}`}
+                  onClick={() => setCombinedFormulaFilter('pack_primaire_communication')}
+                >
+                  Primaire + Communication ({combinedStudents.filter((s) => s._formulaCode === 'pack_primaire_communication').length})
+                </button>
+              </div>
+              <div className="card">
+                <div className="table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Élève</th>
+                        <th>Formule</th>
+                        <th>Matières</th>
+                        <th>Statut paiement</th>
+                        <th>Action</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {filteredCombinedStudents.map((s) => (
+                        <tr key={s.id}>
+                          <td><strong>{s.full_name}</strong></td>
+                          <td>
+                            <span className={`badge ${s._formulaCode === 'pack_primaire_communication' ? 'badge-blue' : 'badge-gray'}`}>
+                              {s._formulaLabel}
+                            </span>
+                          </td>
+                          <td>{(s.subject_names || []).join(', ') || '—'}</td>
+                          <td>
+                            <span className={`badge ${badgeClassForPayment(s.subscription_payment_status)}`}>
+                              {PAY_LABEL[s.subscription_payment_status] || s.subscription_payment_status || '—'}
+                            </span>
+                          </td>
+                          <td>
+                            <div className="table-actions">
+                              <button type="button" className="btn btn-sm secondary" onClick={() => openDetail(s.id)}>
+                                Voir
+                              </button>
+                              {!readOnly && (
+                                <button type="button" className="btn btn-sm secondary" onClick={() => setEditStudentId(s.id)}>
+                                  Modifier l’élève
+                                </button>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          )}
         </>
       )}
 
