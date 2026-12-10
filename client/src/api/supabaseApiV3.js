@@ -29,6 +29,26 @@ function isMissingRelationOrFn(error) {
   );
 }
 
+async function readRegFeesFromSettings(month) {
+  const m = String(month || new Date().toISOString().slice(0, 7)).slice(0, 7);
+  const key = `gsm.registration_fees.${m}`;
+  const { data } = await supabase.from('settings').select('value').eq('key', key).maybeSingle();
+  let map = {};
+  try {
+    if (data?.value) map = JSON.parse(data.value) || {};
+  } catch {
+    map = {};
+  }
+  const fees = Object.values(map).filter((f) => f && f.status === 'paid');
+  const byStudent = {};
+  let total = 0;
+  for (const f of fees) {
+    byStudent[Number(f.student_id)] = f;
+    total += Number(f.amount || 50);
+  }
+  return { month: m, fees, byStudent, total: roundMoney(total), count: fees.length, migrationPending: false };
+}
+
 async function fetchRegistrationFeesForMonth(month) {
   const m = String(month || new Date().toISOString().slice(0, 7)).slice(0, 7);
   const { data, error } = await supabase
@@ -38,7 +58,7 @@ async function fetchRegistrationFeesForMonth(month) {
     .eq('status', 'paid');
   if (error) {
     if (isMissingRelationOrFn(error)) {
-      return { month: m, fees: [], byStudent: {}, total: 0, count: 0, migrationPending: true };
+      return readRegFeesFromSettings(m);
     }
     errFrom(error);
   }
@@ -263,10 +283,34 @@ export async function handleSupabaseApiV3({
     });
     if (error) {
       if (isMissingRelationOrFn(error)) {
-        errFrom({
-          message:
-            'Migration SQL v3 requise pour les frais d’inscription 50 DH (exécutez 20261210000001_gsm_v3_features.sql dans Supabase).',
-        });
+        const sid = Number(body.student_id);
+        const m = String(body.month || new Date().toISOString().slice(0, 7)).slice(0, 7);
+        const key = `gsm.registration_fees.${m}`;
+        const current = await readRegFeesFromSettings(m);
+        const nextMap = { ...current.byStudent };
+        if (body.paid) {
+          nextMap[sid] = {
+            id: `rf-${m}-${sid}`,
+            student_id: sid,
+            month: m,
+            amount: 50,
+            status: 'paid',
+            paid_at: new Date().toISOString(),
+            notes: body.note || null,
+          };
+        } else {
+          delete nextMap[sid];
+        }
+        const { error: upErr } = await supabase
+          .from('settings')
+          .upsert({ key, value: JSON.stringify(nextMap) }, { onConflict: 'key' });
+        if (upErr) errFrom(upErr);
+        return {
+          status: body.paid ? 'paid' : 'cancelled',
+          student_id: sid,
+          month: m,
+          amount: body.paid ? 50 : 0,
+        };
       }
       errFrom(error);
     }
