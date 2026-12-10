@@ -35,7 +35,7 @@ CREATE TABLE IF NOT EXISTS public.registration_fees (
 );
 
 CREATE UNIQUE INDEX IF NOT EXISTS idx_registration_fees_unique_paid
-  ON public.registration_fees (student_id, month)
+  ON public.registration_fees (student_id)
   WHERE status = 'paid';
 
 CREATE INDEX IF NOT EXISTS idx_registration_fees_month

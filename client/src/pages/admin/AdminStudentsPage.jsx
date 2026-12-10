@@ -93,7 +93,7 @@ export default function AdminStudentsPage() {
       api(`/registration-fees?month=${encodeURIComponent(m)}`).catch(() => ({ byStudent: {} })),
     ]);
     setLevelData(data);
-    setRegFeesByStudent(feesRes.byStudent || {});
+    setRegFeesByStudent(feesRes.paidEverByStudent || feesRes.byStudent || {});
   }, []);
 
   useEffect(() => {
@@ -814,7 +814,8 @@ export default function AdminStudentsPage() {
                         studentId={s.id}
                         studentName={s.full_name}
                         month={reportMonth}
-                        checked={Boolean(regFeesByStudent[Number(s.id)])}
+                        checked={Boolean(regFeesByStudent[Number(s.id)] && String(regFeesByStudent[Number(s.id)].month).slice(0, 7) === String(reportMonth).slice(0, 7))}
+                        paidRecord={regFeesByStudent[Number(s.id)] || null}
                         readOnly={readOnly}
                         compact
                         onChanged={() => loadLevel(selectedLevelId, reportMonth)}

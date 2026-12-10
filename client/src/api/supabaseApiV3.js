@@ -7,6 +7,10 @@ import {
   tagFormulaInNotes,
 } from '../logic/formulas.js';
 import { buildProfsOverview, prevMonthOf } from '../logic/profsOverview.js';
+import {
+  computeRegistrationFeeSummary,
+  applyRegistrationFeeToggle,
+} from '../logic/registrationFees.js';
 
 function errFrom(error, fallback = 'Erreur Supabase') {
   const msg = error?.message || fallback;
@@ -42,52 +46,53 @@ async function saveSettingKey(key, value) {
   if (error) errFrom(error);
 }
 
-async function readRegFeesFromSettings(month) {
-  const m = String(month || new Date().toISOString().slice(0, 7)).slice(0, 7);
-  const key = `gsm.registration_fees.${m}`;
-  const { data } = await supabase.from('settings').select('value').eq('key', key).maybeSingle();
-  let map = {};
-  try {
-    if (data?.value) map = JSON.parse(data.value) || {};
-  } catch {
-    map = {};
+function parseSettingsFeeRows(rows) {
+  const all = [];
+  for (const row of rows || []) {
+    if (!row?.value) continue;
+    let parsed = null;
+    try {
+      parsed = JSON.parse(row.value);
+    } catch {
+      parsed = null;
+    }
+    if (!parsed) continue;
+    if (Array.isArray(parsed)) {
+      all.push(...parsed);
+    } else if (Array.isArray(parsed.records)) {
+      all.push(...parsed.records);
+    } else if (typeof parsed === 'object') {
+      all.push(...Object.values(parsed));
+    }
   }
-  const fees = Object.values(map).filter((f) => f && f.status === 'paid');
-  const byStudent = {};
-  let total = 0;
-  for (const f of fees) {
-    byStudent[Number(f.student_id)] = f;
-    total += Number(f.amount || 50);
-  }
-  return { month: m, fees, byStudent, total: roundMoney(total), count: fees.length, migrationPending: false };
+  return all;
 }
 
-async function fetchRegistrationFeesForMonth(month) {
+async function readAllRegFeeRecordsFromSettings() {
+  const { data } = await supabase
+    .from('settings')
+    .select('key, value')
+    .like('key', 'gsm.registration_fees.%');
+  return parseSettingsFeeRows(data || []);
+}
+
+export async function fetchRegistrationFeesForMonth(month) {
   const m = String(month || new Date().toISOString().slice(0, 7)).slice(0, 7);
   const { data, error } = await supabase
     .from('registration_fees')
-    .select('id, student_id, month, amount, status, paid_at, paid_by, notes')
-    .eq('month', m)
-    .eq('status', 'paid');
+    .select('id, student_id, month, amount, status, paid_at, paid_by, cancelled_at, notes');
   if (error) {
     if (isMissingRelationOrFn(error)) {
-      return readRegFeesFromSettings(m);
+      const records = await readAllRegFeeRecordsFromSettings();
+      return {
+        ...computeRegistrationFeeSummary(records, m),
+        migrationPending: false,
+      };
     }
     errFrom(error);
   }
-  const fees = data || [];
-  const byStudent = {};
-  let total = 0;
-  for (const f of fees) {
-    byStudent[Number(f.student_id)] = f;
-    total += Number(f.amount || 0);
-  }
   return {
-    month: m,
-    fees,
-    byStudent,
-    total: roundMoney(total),
-    count: fees.length,
+    ...computeRegistrationFeeSummary(data || [], m),
     migrationPending: false,
   };
 }
@@ -298,28 +303,23 @@ export async function handleSupabaseApiV3({
       if (isMissingRelationOrFn(error)) {
         const sid = Number(body.student_id);
         const m = String(body.month || new Date().toISOString().slice(0, 7)).slice(0, 7);
-        const key = `gsm.registration_fees.${m}`;
-        const current = await readRegFeesFromSettings(m);
-        const nextMap = { ...current.byStudent };
-        if (body.paid) {
-          nextMap[sid] = {
-            id: `rf-${m}-${sid}`,
-            student_id: sid,
-            month: m,
-            amount: 50,
-            status: 'paid',
-            paid_at: new Date().toISOString(),
-            notes: body.note || null,
-          };
-        } else {
-          delete nextMap[sid];
-        }
-        await saveSettingKey(key, JSON.stringify(nextMap));
+        const allRecords = await readAllRegFeeRecordsFromSettings();
+        const result = applyRegistrationFeeToggle(allRecords, {
+          studentId: sid,
+          month: m,
+          paid: Boolean(body.paid),
+          nowIso: new Date().toISOString(),
+          actor: user?.email || user?.role || null,
+          note: body.note || null,
+        });
+        const monthRecords = result.records.filter((r) => String(r.month).slice(0, 7) === m);
+        await saveSettingKey(`gsm.registration_fees.${m}`, JSON.stringify({ records: monthRecords }));
         return {
-          status: body.paid ? 'paid' : 'cancelled',
+          status: result.action,
           student_id: sid,
           month: m,
-          amount: body.paid ? 50 : 0,
+          amount: result.action === 'paid' || result.action === 'already_paid' ? 50 : 0,
+          record: result.record,
         };
       }
       errFrom(error);

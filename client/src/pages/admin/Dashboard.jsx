@@ -62,6 +62,13 @@ export default function AdmDashboard() {
           <div className="label">{t('dash.monthCollect')}</div>
           <div className="value">{formatMoney(d?.monthCollected)}</div>
         </div>
+        <button type="button" className="card stat stat-clickable" onClick={() => nav('/adm/finances?tab=encaissements')}>
+          <div className="label">Frais d’inscription encaissés</div>
+          <div className="value">{formatMoney(d?.registrationFeesMonth)}</div>
+          <span className="stat-click-hint">
+            {d?.registrationFeesCount ?? 0} élève{(d?.registrationFeesCount ?? 0) !== 1 ? 's' : ''} ce mois-ci
+          </span>
+        </button>
         <div className="card stat">
           <div className="label">{t('dash.activeStudents')}</div>
           <div className="value">{d ? (d.activeStudents ?? 0) : '—'}</div>

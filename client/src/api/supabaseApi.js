@@ -17,7 +17,8 @@ import {
 } from '../logic/paymentSchedule.js';
 import { displayCycle } from '../utils/cycles.js';
 import { buildLevelSubjectBreakdown } from '../logic/subjectMonth.js';
-import { handleSupabaseApiV3 } from './supabaseApiV3.js';
+import { handleSupabaseApiV3, fetchRegistrationFeesForMonth } from './supabaseApiV3.js';
+import { computeMonthTotalsWithFees } from '../logic/registrationFees.js';
 import {
   buildStudentsTemplateAoA,
   buildTeachersTemplateAoA,
@@ -944,16 +945,21 @@ export async function supabaseApi(path, options = {}) {
     const amountToday = dash.amountToday ?? 0;
     const paymentsTodayCount = dash.paymentsToday ?? 0;
     const role = (await meRole()).role;
-    let monthCollected = amountToday;
+    let courseCollectedMonth = amountToday;
     let teacherShareMonth = 0;
-    let schoolShareMonth = 0;
     let payrollStats = { active_teachers: 0, total_to_pay: 0, teachers_paid: 0 };
+    const regFees = await fetchRegistrationFeesForMonth(month).catch(() => ({
+      total: 0,
+      count: 0,
+      byStudent: {},
+      paidEverByStudent: {},
+    }));
     if (role === 'ADMIN' || role === 'ASSOCIE') {
       const fin = await adminFinance(month);
       const payroll = getTeacherPaymentSummary(month, payrollCtxFromFinance(fin));
       const subsById = indexBy(fin.subscriptions || [], 'id');
       const studentsById = indexBy(fin.students || [], 'id');
-      monthCollected = roundMoney(
+      courseCollectedMonth = roundMoney(
         (fin.payments || []).reduce((s, p) => {
           const sub = subsById[p.subscription_id];
           if (!sub || (sub.status && sub.status !== 'active')) return s;
@@ -965,9 +971,13 @@ export async function supabaseApi(path, options = {}) {
       teacherShareMonth = roundMoney(
         (payroll.rows || []).reduce((s, r) => s + Number(r.teacher_share || 0), 0)
       );
-      schoolShareMonth = roundMoney(Math.max(0, monthCollected - teacherShareMonth));
       payrollStats = payroll.stats || payrollStats;
     }
+    const totalsWithFees = computeMonthTotalsWithFees({
+      courseCollected: courseCollectedMonth,
+      teacherShare: teacherShareMonth,
+      registrationFeesTotal: regFees.total || 0,
+    });
     const followUp = await loadFollowUp().catch(() => null);
     return {
       ...dash,
@@ -976,14 +986,17 @@ export async function supabaseApi(path, options = {}) {
       paymentsToday: amountToday,
       paymentsTodayAmount: amountToday,
       paymentsTodayCount,
-      monthCollected: monthCollected || amountToday,
+      monthCollected: totalsWithFees.monthCollected,
+      monthCollectedCourses: totalsWithFees.courseCollected,
+      registrationFeesMonth: totalsWithFees.registrationFeesTotal,
+      registrationFeesCount: regFees.count || 0,
       enrolledThisMonth: enrolledThisMonth ?? 0,
       departedThisMonth: 0,
       remainingToCollect: 0,
       lateCount: followUp?.counts.late ?? dash.overdue ?? 0,
       dueTodayCount: followUp?.counts.today ?? dash.dueToday ?? 0,
-      estimatedSchoolShareMonth: schoolShareMonth,
-      estimatedTeacherShareMonth: teacherShareMonth,
+      estimatedSchoolShareMonth: totalsWithFees.schoolShare,
+      estimatedTeacherShareMonth: totalsWithFees.teacherShare,
       teacherPayroll: payrollStats,
       dailyCollections: [],
       byLevelStudents,
