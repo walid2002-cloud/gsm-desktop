@@ -508,6 +508,17 @@ export async function handleSupabaseApiV3({
     return { months: rows };
   }
 
+async function readJsonListSetting(key) {
+  const { data } = await supabase.from('settings').select('value').eq('key', key).maybeSingle();
+  if (!data?.value) return [];
+  try {
+    const parsed = JSON.parse(data.value);
+    return Array.isArray(parsed) ? parsed : Array.isArray(parsed?.items) ? parsed.items : [];
+  } catch {
+    return [];
+  }
+}
+
   // —— Caisse du jour ——
   if (pathname === '/caisse' && method === 'GET') {
     const m = String(query.month || new Date().toISOString().slice(0, 7)).slice(0, 7);
@@ -519,25 +530,14 @@ export async function handleSupabaseApiV3({
       .lte('entry_date', `${m}-31`)
       .order('entry_date', { ascending: false })
       .order('id', { ascending: false });
+    let entries = data || [];
     if (error) {
       if (isMissingRelationOrFn(error)) {
-        return {
-          month: m,
-          entries: [],
-          summary: {
-            entrees: 0,
-            remises: 0,
-            avances: 0,
-            registration_fees_total: regFees.total,
-            registration_fees_count: regFees.count,
-            reste_en_caisse: regFees.total,
-          },
-          migrationPending: true,
-        };
+        entries = await readJsonListSetting(`gsm.caisse.${m}`);
+      } else {
+        errFrom(error);
       }
-      errFrom(error);
     }
-    const entries = data || [];
     let entrees = 0;
     let remises = 0;
     let avances = 0;
@@ -580,7 +580,30 @@ export async function handleSupabaseApiV3({
       }));
     if (!inserts.length) errFrom({ message: 'Aucun montant valide à enregistrer.' });
     const { error } = await supabase.from('daily_cash_entries').insert(inserts);
-    if (error) errFrom(error);
+    if (error) {
+      if (isMissingRelationOrFn(error)) {
+        const byMonth = {};
+        for (const r of inserts) {
+          const m = r.entry_date.slice(0, 7);
+          if (!byMonth[m]) byMonth[m] = [];
+          byMonth[m].push(r);
+        }
+        for (const [m, list] of Object.entries(byMonth)) {
+          const existing = await readJsonListSetting(`gsm.caisse.${m}`);
+          let nextId = existing.reduce((max, x) => Math.max(max, Number(x.id) || 0), 0) + 1;
+          const appended = list.map((r) => ({
+            id: nextId++,
+            ...r,
+            confirmed_by: null,
+            confirmed_at: null,
+            created_at: new Date().toISOString(),
+          }));
+          await saveSettingKey(`gsm.caisse.${m}`, JSON.stringify([...appended, ...existing]));
+        }
+        return { ok: true, count: inserts.length };
+      }
+      errFrom(error);
+    }
     return { ok: true, count: inserts.length };
   }
 
@@ -588,19 +611,54 @@ export async function handleSupabaseApiV3({
     const user = await meRole();
     if (user.role !== 'ADMIN') errFrom({ message: 'Réservé à la direction', code: '42501' });
     const { data: authU } = await supabase.auth.getUser();
+    const targetId = Number(parts[1]);
     const { error } = await supabase
       .from('daily_cash_entries')
       .update({ confirmed_by: authU.user?.id || null, confirmed_at: new Date().toISOString() })
-      .eq('id', Number(parts[1]));
-    if (error) errFrom(error);
+      .eq('id', targetId);
+    if (error) {
+      if (isMissingRelationOrFn(error)) {
+        const { data: allRows } = await supabase.from('settings').select('key, value').like('key', 'gsm.caisse.%');
+        for (const row of allRows || []) {
+          let list = [];
+          try { list = JSON.parse(row.value || '[]'); } catch { list = []; }
+          if (!Array.isArray(list)) continue;
+          const idx = list.findIndex((x) => Number(x.id) === targetId);
+          if (idx >= 0) {
+            list[idx] = { ...list[idx], confirmed_by: authU.user?.id || null, confirmed_at: new Date().toISOString() };
+            await saveSettingKey(row.key, JSON.stringify(list));
+            break;
+          }
+        }
+        return { ok: true };
+      }
+      errFrom(error);
+    }
     return { ok: true };
   }
 
   if (parts[0] === 'caisse' && /^\d+$/.test(parts[1] || '') && method === 'DELETE') {
     const user = await meRole();
     if (user.role === 'ASSOCIE') errFrom({ message: 'Compte associé : lecture seule', code: '42501' });
-    const { error } = await supabase.from('daily_cash_entries').delete().eq('id', Number(parts[1]));
-    if (error) errFrom(error);
+    const targetId = Number(parts[1]);
+    const { error } = await supabase.from('daily_cash_entries').delete().eq('id', targetId);
+    if (error) {
+      if (isMissingRelationOrFn(error)) {
+        const { data: allRows } = await supabase.from('settings').select('key, value').like('key', 'gsm.caisse.%');
+        for (const row of allRows || []) {
+          let list = [];
+          try { list = JSON.parse(row.value || '[]'); } catch { list = []; }
+          if (!Array.isArray(list)) continue;
+          const filtered = list.filter((x) => Number(x.id) !== targetId);
+          if (filtered.length !== list.length) {
+            await saveSettingKey(row.key, JSON.stringify(filtered));
+            break;
+          }
+        }
+        return { ok: true };
+      }
+      errFrom(error);
+    }
     return { ok: true };
   }
 
@@ -618,11 +676,15 @@ export async function handleSupabaseApiV3({
       .lte('absence_date', `${m}-31`);
     if (levelId) q = q.eq('level_id', levelId);
     const { data, error } = await q;
+    let items = data || [];
     if (error) {
-      if (isMissingRelationOrFn(error)) return { date, month: m, items: [], migrationPending: true };
-      errFrom(error);
+      if (isMissingRelationOrFn(error)) {
+        const allItems = await readJsonListSetting(`gsm.absences.${m}`);
+        items = levelId ? allItems.filter((a) => Number(a.level_id) === levelId) : allItems;
+      } else {
+        errFrom(error);
+      }
     }
-    const items = data || [];
     const todayAbsentIds = items
       .filter((a) => a.absence_date === date && (!subjectId || Number(a.subject_id) === subjectId))
       .map((a) => Number(a.student_id));
@@ -633,6 +695,7 @@ export async function handleSupabaseApiV3({
     const user = await meRole();
     if (user.role === 'ASSOCIE') errFrom({ message: 'Compte associé : lecture seule', code: '42501' });
     const absenceDate = String(body.absence_date || new Date().toISOString().slice(0, 10)).slice(0, 10);
+    const m = absenceDate.slice(0, 7);
     const levelId = Number(body.level_id);
     const subjectId = Number(body.subject_id);
     const studentId = Number(body.student_id);
@@ -649,7 +712,30 @@ export async function handleSupabaseApiV3({
         },
         { onConflict: 'absence_date,level_id,subject_id,student_id' }
       );
-      if (error) errFrom(error);
+      if (error) {
+        if (isMissingRelationOrFn(error)) {
+          const existing = await readJsonListSetting(`gsm.absences.${m}`);
+          const dup = existing.find(
+            (a) =>
+              a.absence_date === absenceDate &&
+              Number(a.level_id) === levelId &&
+              Number(a.subject_id) === subjectId &&
+              Number(a.student_id) === studentId
+          );
+          if (!dup) {
+            existing.push({
+              id: Date.now(),
+              absence_date: absenceDate,
+              level_id: levelId,
+              subject_id: subjectId,
+              student_id: studentId,
+            });
+            await saveSettingKey(`gsm.absences.${m}`, JSON.stringify(existing));
+          }
+          return { ok: true, absent: true };
+        }
+        errFrom(error);
+      }
       return { ok: true, absent: true };
     }
 
@@ -660,7 +746,23 @@ export async function handleSupabaseApiV3({
       .eq('level_id', levelId)
       .eq('subject_id', subjectId)
       .eq('student_id', studentId);
-    if (error) errFrom(error);
+    if (error) {
+      if (isMissingRelationOrFn(error)) {
+        const existing = await readJsonListSetting(`gsm.absences.${m}`);
+        const next = existing.filter(
+          (a) =>
+            !(
+              a.absence_date === absenceDate &&
+              Number(a.level_id) === levelId &&
+              Number(a.subject_id) === subjectId &&
+              Number(a.student_id) === studentId
+            )
+        );
+        await saveSettingKey(`gsm.absences.${m}`, JSON.stringify(next));
+        return { ok: true, absent: false };
+      }
+      errFrom(error);
+    }
     return { ok: true, absent: false };
   }
 
