@@ -29,6 +29,19 @@ function isMissingRelationOrFn(error) {
   );
 }
 
+async function saveSettingKey(key, value) {
+  const { data: existing } = await supabase.from('settings').select('id').eq('key', key).maybeSingle();
+  if (existing?.id != null) {
+    const { error } = await supabase.from('settings').update({ value }).eq('id', existing.id);
+    if (error) errFrom(error);
+    return;
+  }
+  const { data: top } = await supabase.from('settings').select('id').order('id', { ascending: false }).limit(1);
+  const nextId = Number(top?.[0]?.id || 0) + 1;
+  const { error } = await supabase.from('settings').insert({ id: nextId, key, value });
+  if (error) errFrom(error);
+}
+
 async function readRegFeesFromSettings(month) {
   const m = String(month || new Date().toISOString().slice(0, 7)).slice(0, 7);
   const key = `gsm.registration_fees.${m}`;
@@ -301,10 +314,7 @@ export async function handleSupabaseApiV3({
         } else {
           delete nextMap[sid];
         }
-        const { error: upErr } = await supabase
-          .from('settings')
-          .upsert({ key, value: JSON.stringify(nextMap) }, { onConflict: 'key' });
-        if (upErr) errFrom(upErr);
+        await saveSettingKey(key, JSON.stringify(nextMap));
         return {
           status: body.paid ? 'paid' : 'cancelled',
           student_id: sid,
