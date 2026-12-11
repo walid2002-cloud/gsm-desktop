@@ -18,6 +18,7 @@ import DeleteStudentButton from '../../components/shared/DeleteStudentButton';
 import { CYCLE_LABELS, isIndependentLevel, levelsGroupedForSelect } from '../../utils/cycles';
 import { useAuth } from '../../auth/AuthContext';
 import EditStudentModal from '../../components/shared/EditStudentModal';
+import AddStudentWithEnrollmentModal from '../../components/shared/AddStudentWithEnrollmentModal';
 import RegistrationFeeCheckbox from '../../components/shared/RegistrationFeeCheckbox';
 import { detectFormulaFromSubscription } from '../../logic/formulas';
 
@@ -913,49 +914,23 @@ export default function AdminStudentsPage() {
         </>
       )}
 
-      {addOpen && (
-        <Modal title="Ajouter élève" onClose={() => setAddOpen(false)}>
-          <form onSubmit={submitAdd}>
-            <div className="field">
-              <label>Nom complet *</label>
-              <input value={addForm.full_name} onChange={(e) => setAddForm({ ...addForm, full_name: e.target.value })} required />
-            </div>
-            <div className="field">
-              <label>Téléphone</label>
-              <input value={addForm.student_phone} onChange={(e) => setAddForm({ ...addForm, student_phone: e.target.value })} />
-            </div>
-            <div className="field">
-              <label>
-                {isIndependentLevel(levels.find((l) => l.id === Number(addForm.level_id)))
-                  ? 'Cours *'
-                  : 'Niveau / filière *'}
-              </label>
-              <select
-                value={addForm.level_id}
-                onChange={(e) => {
-                  const lev = levels.find((l) => l.id === Number(e.target.value));
-                  setAddForm({ ...addForm, level_id: e.target.value, cycle: lev?.cycle || addForm.cycle });
-                }}
-                required
-              >
-                <option value="">— Choisir —</option>
-                {levelsGroupedForSelect(levels).map((g) => (
-                  <optgroup key={g.cycle} label={g.label}>
-                    {g.levels.map((l) => (
-                      <option key={l.id} value={l.id}>{l.name}</option>
-                    ))}
-                  </optgroup>
-                ))}
-              </select>
-            </div>
-            <div className="field">
-              <label>Date d'entrée *</label>
-              <input type="date" value={addForm.enrollment_date} onChange={(e) => setAddForm({ ...addForm, enrollment_date: e.target.value })} required />
-            </div>
-            <button type="submit" className="btn btn-lg">Enregistrer</button>
-          </form>
-        </Modal>
-      )}
+      <AddStudentWithEnrollmentModal
+        open={addOpen}
+        onClose={() => setAddOpen(false)}
+        levels={levels}
+        onViewStudent={(id) => {
+          setAddOpen(false);
+          openDetail(id);
+        }}
+        onRefresh={() => {
+          loadOverview().catch(() => {});
+          if (view === 'class' && selectedLevelId) {
+            loadLevel(selectedLevelId, reportMonth).catch(() => {});
+          } else if (view === 'cycle' && cycleData?.id === 'primaire_communication') {
+            loadCombinedPrimComm(cycleData, reportMonth).catch(() => {});
+          }
+        }}
+      />
 
       {editOpen && editRow && (
         <EditStudentModal
