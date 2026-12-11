@@ -195,17 +195,30 @@ export default function TeachersPayrollPage({ defaultView = 'remaining', embedde
                   <td>{formatMoney(r.teacher_share)}</td>
                   <td>{formatMoney(r.paid)}</td>
                   <td>{formatMoney(r.balance)}</td>
-                  <td>
-                    <span className={`badge ${st.className}`}>{st.label}</span>
+                  <td style={{ whiteSpace: 'nowrap' }}>
+                    <span className={`badge ${st.className}`} style={{ whiteSpace: 'nowrap' }}>{st.label}</span>
                   </td>
-                  <td>
-                    <div className="action-group">
+                  <td style={{ whiteSpace: 'nowrap' }}>
+                    <div
+                      className="action-group"
+                      style={{ display: 'inline-flex', flexWrap: 'nowrap', alignItems: 'center', gap: 6 }}
+                    >
                       {r.balance > 0.02 && (
-                        <button type="button" className="btn btn-sm" onClick={() => openPay(r)}>
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          style={{ borderRadius: 8, padding: '5px 12px', whiteSpace: 'nowrap' }}
+                          onClick={() => openPay(r)}
+                        >
                           Payer
                         </button>
                       )}
-                      <button type="button" className="btn secondary btn-sm" onClick={() => openTeacherDetail(r.teacher_id)}>
+                      <button
+                        type="button"
+                        className="btn secondary btn-sm"
+                        style={{ borderRadius: 8, padding: '5px 12px', whiteSpace: 'nowrap' }}
+                        onClick={() => openTeacherDetail(r.teacher_id)}
+                      >
                         Voir
                       </button>
                     </div>
