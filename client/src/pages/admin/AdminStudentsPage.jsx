@@ -714,7 +714,7 @@ export default function AdminStudentsPage() {
                 <thead>
                   <tr>
                     <th>Élève</th>
-                    <th>Formule / Matières</th>
+                    <th>Formule</th>
                     <th>Statut paiement</th>
                     <th>Prochaine échéance</th>
                     <th>Frais inscr.</th>
@@ -726,12 +726,9 @@ export default function AdminStudentsPage() {
                     <tr key={s.id}>
                       <td>{s.full_name}</td>
                       <td>
-                        <div>
-                          <span className={`badge ${s._formulaCode === 'pack_primaire_communication' ? 'ok' : 'neutral'}`} style={{ marginRight: 6 }}>
-                            {s._formulaLabel}
-                          </span>
-                          <span className="muted">{s._subjectNamesText || '—'}</span>
-                        </div>
+                        <span className={`badge ${s._formulaCode === 'pack_primaire_communication' ? 'ok' : 'neutral'}`}>
+                          {s._formulaLabel}
+                        </span>
                       </td>
                       <td>
                         {!s.active_subscription_id ? (
