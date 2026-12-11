@@ -978,6 +978,14 @@ export async function supabaseApi(path, options = {}) {
       teacherShare: teacherShareMonth,
       registrationFeesTotal: regFees.total || 0,
     });
+    const { data: chargeRows } = await supabase
+      .from('charges')
+      .select('amount')
+      .gte('charge_date', `${month}-01`)
+      .lte('charge_date', `${month}-31`);
+    const chargesMonth = roundMoney(
+      (chargeRows || []).reduce((acc, c) => acc + Number(c.amount || 0), 0)
+    );
     const followUp = await loadFollowUp().catch(() => null);
     return {
       ...dash,
@@ -990,6 +998,7 @@ export async function supabaseApi(path, options = {}) {
       monthCollectedCourses: totalsWithFees.courseCollected,
       registrationFeesMonth: totalsWithFees.registrationFeesTotal,
       registrationFeesCount: regFees.count || 0,
+      chargesMonth,
       enrolledThisMonth: enrolledThisMonth ?? 0,
       departedThisMonth: 0,
       remainingToCollect: 0,

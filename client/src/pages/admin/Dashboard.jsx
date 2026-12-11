@@ -113,6 +113,11 @@ export default function AdmDashboard() {
           <div className="value">{d ? (d.teacherPayroll?.teachers_paid ?? 0) : '—'}</div>
           <span className="stat-click-hint">{t('dash.seeList')}</span>
         </button>
+        <button type="button" className="card stat stat-warning stat-clickable" onClick={() => nav('/adm/charges')}>
+          <div className="label">Charges du centre (mois)</div>
+          <div className="value">{formatMoney(d?.chargesMonth)}</div>
+          <span className="stat-click-hint">{t('dash.see')}</span>
+        </button>
       </div>
 
       <div className="card" style={{ marginTop: 20 }}>
