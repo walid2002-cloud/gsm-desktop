@@ -158,41 +158,57 @@ export default function AdminStudentsPage() {
     [overview, selectedCycle]
   );
 
+  const loadCombinedPrimComm = useCallback(
+    async (cycle, month) => {
+      if (!cycle || cycle.id !== 'primaire_communication') return;
+      const m = month || new Date().toISOString().slice(0, 7);
+      const [results, feesRes] = await Promise.all([
+        Promise.all(
+          (cycle.levels || []).map((l) =>
+            api(`/students/level/${l.id}?month=${encodeURIComponent(m)}`).catch(() => null)
+          )
+        ),
+        api(`/registration-fees?month=${encodeURIComponent(m)}`).catch(() => ({ byStudent: {} })),
+      ]);
+      setRegFeesByStudent(feesRes.paidEverByStudent || feesRes.byStudent || {});
+      const seen = new Set();
+      const merged = [];
+      for (const res of results) {
+        if (!res?.students) continue;
+        for (const s of res.students) {
+          if (seen.has(s.id)) continue;
+          seen.add(s.id);
+          const names = Array.isArray(s.subject_names) ? s.subject_names : [];
+          const detected = detectFormulaFromSubscription(
+            { notes: s.subscription_notes || '', level_name: res.level?.name || '' },
+            names
+          );
+          merged.push({
+            ...s,
+            _levelName: res.level?.name || '',
+            _formulaCode:
+              detected?.code ||
+              (/comm/i.test(res.level?.name || '') ? 'communication_seule' : 'primaire_seul'),
+            _formulaLabel:
+              detected?.displayLabel ||
+              (/comm/i.test(res.level?.name || '') ? 'Communication seule' : 'Primaire seul'),
+          });
+        }
+      }
+      merged.sort((a, b) => String(a.full_name || '').localeCompare(String(b.full_name || ''), 'fr'));
+      setCombinedStudents(merged);
+    },
+    []
+  );
+
   useEffect(() => {
     if (view !== 'cycle' || cycleData?.id !== 'primaire_communication') {
       setCombinedStudents([]);
       setCombinedFormulaFilter('');
       return;
     }
-    let cancelled = false;
-    Promise.all((cycleData.levels || []).map((l) => api('/students/by-level/' + l.id).catch(() => null)))
-      .then((results) => {
-        if (cancelled) return;
-        const seen = new Set();
-        const merged = [];
-        for (const res of results) {
-          if (!res?.students) continue;
-          for (const s of res.students) {
-            if (seen.has(s.id)) continue;
-            seen.add(s.id);
-            const names = Array.isArray(s.subject_names) ? s.subject_names : [];
-            const detected = detectFormulaFromSubscription(
-              { notes: s.subscription_notes || '', level_name: res.level?.name || '' },
-              names
-            );
-            merged.push({
-              ...s,
-              _levelName: res.level?.name || '',
-              _formulaCode: detected?.code || (/comm/i.test(res.level?.name || '') ? 'communication_seule' : 'primaire_seul'),
-              _formulaLabel: detected?.displayLabel || (/comm/i.test(res.level?.name || '') ? 'Communication seule' : 'Primaire seul'),
-            });
-          }
-        }
-        merged.sort((a, b) => String(a.full_name || '').localeCompare(String(b.full_name || ''), 'fr'));
-        setCombinedStudents(merged);
-      });
-    return () => { cancelled = true; };
-  }, [view, cycleData]);
+    loadCombinedPrimComm(cycleData, reportMonth).catch(() => {});
+  }, [view, cycleData, reportMonth, loadCombinedPrimComm]);
 
   const filteredCombinedStudents = useMemo(() => {
     if (!combinedFormulaFilter) return combinedStudents;
@@ -626,12 +642,14 @@ export default function AdminStudentsPage() {
             <h3>{cycleData.label}</h3>
             <p className="muted">{cycleData.student_count} élève{cycleData.student_count !== 1 ? 's' : ''}</p>
           </div>
-          <div className="hub-class-grid">
-            {cycleData.levels.map(renderLevelCard)}
-          </div>
+          {cycleData.id !== 'primaire_communication' && (
+            <div className="hub-class-grid">
+              {cycleData.levels.map(renderLevelCard)}
+            </div>
+          )}
 
-          {cycleData.id === 'primaire_communication' && combinedStudents.length > 0 && (
-            <div style={{ marginTop: 20 }}>
+          {cycleData.id === 'primaire_communication' && (
+            <div style={{ marginTop: 12 }}>
               <div className="filters-bar card" style={{ marginBottom: 12 }}>
                 <button
                   type="button"
@@ -661,6 +679,13 @@ export default function AdminStudentsPage() {
                 >
                   Primaire + Communication ({combinedStudents.filter((s) => s._formulaCode === 'pack_primaire_communication').length})
                 </button>
+                <input
+                  type="month"
+                  value={reportMonth}
+                  onChange={(e) => setReportMonth(e.target.value)}
+                  aria-label="Mois"
+                  style={{ marginLeft: 'auto' }}
+                />
               </div>
               <div className="card">
                 <div className="table-wrap">
@@ -671,6 +696,7 @@ export default function AdminStudentsPage() {
                         <th>Formule</th>
                         <th>Matières</th>
                         <th>Statut paiement</th>
+                        <th>Frais inscr.</th>
                         <th>Action</th>
                       </tr>
                     </thead>
@@ -690,12 +716,32 @@ export default function AdminStudentsPage() {
                             </span>
                           </td>
                           <td>
+                            <RegistrationFeeCheckbox
+                              studentId={s.id}
+                              studentName={s.full_name}
+                              month={reportMonth}
+                              checked={Boolean(
+                                regFeesByStudent[Number(s.id)] &&
+                                  String(regFeesByStudent[Number(s.id)].month).slice(0, 7) === String(reportMonth).slice(0, 7)
+                              )}
+                              paidRecord={regFeesByStudent[Number(s.id)] || null}
+                              readOnly={readOnly}
+                              compact
+                              onChanged={() => loadCombinedPrimComm(cycleData, reportMonth)}
+                              onError={(m) => setErr(m)}
+                            />
+                          </td>
+                          <td>
                             <div className="table-actions">
                               <button type="button" className="btn btn-sm secondary" onClick={() => openDetail(s.id)}>
                                 Voir
                               </button>
                               {!readOnly && (
-                                <button type="button" className="btn btn-sm secondary" onClick={() => setEditStudentId(s.id)}>
+                                <button
+                                  type="button"
+                                  className="btn btn-sm secondary"
+                                  onClick={() => setEditRow({ ...s, level_id: s.level_id })}
+                                >
                                   Modifier l’élève
                                 </button>
                               )}
