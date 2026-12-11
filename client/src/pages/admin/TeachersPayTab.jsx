@@ -119,13 +119,30 @@ export default function TeachersPayTab({ onOpenTeacher, initialMonth }) {
                   <td>{formatMoney(r.teacher_share)}</td>
                   <td>{formatMoney(r.paid)}</td>
                   <td>{formatMoney(r.balance)}</td>
-                  <td><span className={`badge ${st.className}`}>{st.label}</span></td>
-                  <td>
-                    <div className="action-group">
+                  <td style={{ whiteSpace: 'nowrap' }}>
+                    <span className={`badge ${st.className}`} style={{ whiteSpace: 'nowrap' }}>{st.label}</span>
+                  </td>
+                  <td style={{ whiteSpace: 'nowrap' }}>
+                    <div
+                      className="action-group"
+                      style={{ display: 'inline-flex', flexWrap: 'nowrap', alignItems: 'center', gap: 6 }}
+                    >
                       {r.balance > 0.02 && (
-                        <button type="button" className="btn btn-sm" onClick={() => openPay(r)}>Payer</button>
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          style={{ borderRadius: 8, padding: '5px 12px', whiteSpace: 'nowrap' }}
+                          onClick={() => openPay(r)}
+                        >
+                          Payer
+                        </button>
                       )}
-                      <button type="button" className="btn secondary btn-sm" onClick={() => onOpenTeacher?.(r.teacher_id, month)}>
+                      <button
+                        type="button"
+                        className="btn secondary btn-sm"
+                        style={{ borderRadius: 8, padding: '5px 12px', whiteSpace: 'nowrap' }}
+                        onClick={() => onOpenTeacher?.(r.teacher_id, month)}
+                      >
                         Voir
                       </button>
                       <PrintReportButton apiPath={buildTeacherReportPath(r.teacher_id, month)} label="Imprimer" />
