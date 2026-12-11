@@ -643,127 +643,165 @@ export default function AdminStudentsPage() {
         </>
       )}
 
-      {view === 'cycle' && cycleData && (
+      {view === 'cycle' && cycleData && cycleData.id !== 'primaire_communication' && (
         <>
           <div className="hub-section-header">
             <h3>{cycleData.label}</h3>
             <p className="muted">{cycleData.student_count} élève{cycleData.student_count !== 1 ? 's' : ''}</p>
           </div>
-          {cycleData.id !== 'primaire_communication' && (
-            <div className="hub-class-grid">
-              {cycleData.levels.map(renderLevelCard)}
-            </div>
-          )}
+          <div className="hub-class-grid">
+            {cycleData.levels.map(renderLevelCard)}
+          </div>
+        </>
+      )}
 
-          {cycleData.id === 'primaire_communication' && (
-            <div style={{ marginTop: 12 }}>
-              <div className="filters-bar card" style={{ marginBottom: 12 }}>
-                <button
-                  type="button"
-                  className={`btn btn-sm ${combinedFormulaFilter === '' ? '' : 'secondary'}`}
-                  onClick={() => setCombinedFormulaFilter('')}
-                >
-                  Tous ({combinedStudents.length})
-                </button>
-                <button
-                  type="button"
-                  className={`btn btn-sm ${combinedFormulaFilter === 'primaire_seul' ? '' : 'secondary'}`}
-                  onClick={() => setCombinedFormulaFilter('primaire_seul')}
-                >
-                  Primaire seul ({combinedStudents.filter((s) => s._formulaCode === 'primaire_seul').length})
-                </button>
-                <button
-                  type="button"
-                  className={`btn btn-sm ${combinedFormulaFilter === 'communication_seule' ? '' : 'secondary'}`}
-                  onClick={() => setCombinedFormulaFilter('communication_seule')}
-                >
-                  Communication seule ({combinedStudents.filter((s) => s._formulaCode === 'communication_seule').length})
-                </button>
-                <button
-                  type="button"
-                  className={`btn btn-sm ${combinedFormulaFilter === 'pack_primaire_communication' ? '' : 'secondary'}`}
-                  onClick={() => setCombinedFormulaFilter('pack_primaire_communication')}
-                >
-                  Primaire + Communication ({combinedStudents.filter((s) => s._formulaCode === 'pack_primaire_communication').length})
-                </button>
+      {view === 'cycle' && cycleData && cycleData.id === 'primaire_communication' && (() => {
+        const paidCount = combinedStudents.filter((s) => s.subscription_payment_status === 'paye').length;
+        const watchCount = combinedStudents.length - paidCount;
+        return (
+          <>
+            <div className="hub-section-header">
+              <h3>Primaire &amp; Communication</h3>
+              <div className="hub-class-summary">
+                <span><strong>{combinedStudents.length || cycleData.student_count}</strong> élève{(combinedStudents.length || cycleData.student_count) !== 1 ? 's' : ''}</span>
+                <span><strong>{paidCount}</strong> à jour</span>
+                <span className="text-danger"><strong>{watchCount}</strong> à surveiller</span>
+              </div>
+              <div className="report-toolbar">
                 <input
                   type="month"
                   value={reportMonth}
                   onChange={(e) => setReportMonth(e.target.value)}
-                  aria-label="Mois"
-                  style={{ marginLeft: 'auto' }}
+                  aria-label="Mois du rapport"
                 />
               </div>
-              <div className="card">
-                <div className="table-wrap">
-                  <table>
-                    <thead>
-                      <tr>
-                        <th>Élève</th>
-                        <th>Formule</th>
-                        <th>Matières</th>
-                        <th>Statut paiement</th>
-                        <th>Frais inscr.</th>
-                        <th>Action</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {filteredCombinedStudents.map((s) => (
-                        <tr key={s.id}>
-                          <td><strong>{s.full_name}</strong></td>
-                          <td>
-                            <span className={`badge ${s._formulaCode === 'pack_primaire_communication' ? 'badge-blue' : 'badge-gray'}`}>
-                              {s._formulaLabel}
-                            </span>
-                          </td>
-                          <td>{s._subjectNamesText || '—'}</td>
-                          <td>
-                            <span className={`badge ${badgeClassForPayment(s.subscription_payment_status)}`}>
-                              {PAY_LABEL[s.subscription_payment_status] || s.subscription_payment_status || '—'}
-                            </span>
-                          </td>
-                          <td>
-                            <RegistrationFeeCheckbox
+              <p className="muted hub-class-meta">Matières : Prim, Communication</p>
+            </div>
+
+            <div className="filters-bar card">
+              <button
+                type="button"
+                className={`btn btn-sm ${combinedFormulaFilter === '' ? '' : 'secondary'}`}
+                onClick={() => setCombinedFormulaFilter('')}
+              >
+                Tous ({combinedStudents.length})
+              </button>
+              <button
+                type="button"
+                className={`btn btn-sm ${combinedFormulaFilter === 'primaire_seul' ? '' : 'secondary'}`}
+                onClick={() => setCombinedFormulaFilter('primaire_seul')}
+              >
+                Primaire seul ({combinedStudents.filter((s) => s._formulaCode === 'primaire_seul').length})
+              </button>
+              <button
+                type="button"
+                className={`btn btn-sm ${combinedFormulaFilter === 'communication_seule' ? '' : 'secondary'}`}
+                onClick={() => setCombinedFormulaFilter('communication_seule')}
+              >
+                Communication seule ({combinedStudents.filter((s) => s._formulaCode === 'communication_seule').length})
+              </button>
+              <button
+                type="button"
+                className={`btn btn-sm ${combinedFormulaFilter === 'pack_primaire_communication' ? '' : 'secondary'}`}
+                onClick={() => setCombinedFormulaFilter('pack_primaire_communication')}
+              >
+                Primaire + Communication ({combinedStudents.filter((s) => s._formulaCode === 'pack_primaire_communication').length})
+              </button>
+            </div>
+
+            <div className="card table-card">
+              <table className="table">
+                <thead>
+                  <tr>
+                    <th>Élève</th>
+                    <th>Formule / Matières</th>
+                    <th>Statut paiement</th>
+                    <th>Prochaine échéance</th>
+                    <th>Frais inscr.</th>
+                    <th>Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredCombinedStudents.map((s) => (
+                    <tr key={s.id}>
+                      <td>{s.full_name}</td>
+                      <td>
+                        <div>
+                          <span className={`badge ${s._formulaCode === 'pack_primaire_communication' ? 'ok' : 'neutral'}`} style={{ marginRight: 6 }}>
+                            {s._formulaLabel}
+                          </span>
+                          <span className="muted">{s._subjectNamesText || '—'}</span>
+                        </div>
+                      </td>
+                      <td>
+                        {!s.active_subscription_id ? (
+                          <span className="badge warning">Non inscrit</span>
+                        ) : (
+                          <span className={`badge ${badgeClassForPayment(s.subscription_payment_status)}`}>
+                            {PAY_LABEL[s.subscription_payment_status] || s.subscription_payment_status}
+                          </span>
+                        )}
+                      </td>
+                      <td>{s.subscription_due ? formatDateFr(s.subscription_due) : '—'}</td>
+                      <td>
+                        <RegistrationFeeCheckbox
+                          studentId={s.id}
+                          studentName={s.full_name}
+                          month={reportMonth}
+                          checked={Boolean(
+                            regFeesByStudent[Number(s.id)] &&
+                              String(regFeesByStudent[Number(s.id)].month).slice(0, 7) === String(reportMonth).slice(0, 7)
+                          )}
+                          paidRecord={regFeesByStudent[Number(s.id)] || null}
+                          readOnly={readOnly}
+                          compact
+                          onChanged={() => loadCombinedPrimComm(cycleData, reportMonth)}
+                          onError={(m) => setErr(m)}
+                        />
+                      </td>
+                      <td>
+                        <div className="action-group student-row-actions">
+                          <button type="button" className="btn secondary allow-readonly" onClick={() => openDetail(s.id)}>
+                            Voir
+                          </button>
+                          {!readOnly && (
+                            <button
+                              type="button"
+                              className="btn secondary"
+                              onClick={() => {
+                                setEditRow({ ...s, level_id: s.level_id });
+                                setEditOpen(true);
+                              }}
+                            >
+                              Modifier l’élève
+                            </button>
+                          )}
+                          {!readOnly && (
+                            <DeleteStudentButton
                               studentId={s.id}
                               studentName={s.full_name}
-                              month={reportMonth}
-                              checked={Boolean(
-                                regFeesByStudent[Number(s.id)] &&
-                                  String(regFeesByStudent[Number(s.id)].month).slice(0, 7) === String(reportMonth).slice(0, 7)
-                              )}
-                              paidRecord={regFeesByStudent[Number(s.id)] || null}
-                              readOnly={readOnly}
-                              compact
-                              onChanged={() => loadCombinedPrimComm(cycleData, reportMonth)}
+                              onDeleted={() => {
+                                loadOverview().catch(() => {});
+                                loadCombinedPrimComm(cycleData, reportMonth).catch(() => {});
+                              }}
                               onError={(m) => setErr(m)}
                             />
-                          </td>
-                          <td>
-                            <div className="table-actions">
-                              <button type="button" className="btn btn-sm secondary" onClick={() => openDetail(s.id)}>
-                                Voir
-                              </button>
-                              {!readOnly && (
-                                <button
-                                  type="button"
-                                  className="btn btn-sm secondary"
-                                  onClick={() => setEditRow({ ...s, level_id: s.level_id })}
-                                >
-                                  Modifier l’élève
-                                </button>
-                              )}
-                            </div>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                  {filteredCombinedStudents.length === 0 && (
+                    <tr>
+                      <td colSpan={6} className="muted">Aucun élève pour ce filtre.</td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
             </div>
-          )}
-        </>
-      )}
+          </>
+        );
+      })()}
 
       {readOnly && overview && (
         <div className="filters-bar card" style={{ marginBottom: 12 }}>
