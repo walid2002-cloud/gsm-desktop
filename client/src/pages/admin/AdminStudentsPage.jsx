@@ -179,7 +179,12 @@ export default function AdminStudentsPage() {
         for (const s of res.students) {
           if (seen.has(s.id)) continue;
           seen.add(s.id);
-          const names = Array.isArray(s.subject_names) ? s.subject_names : [];
+          const names = Array.isArray(s.subject_names)
+            ? s.subject_names
+            : String(s.subject_names || '')
+                .split(',')
+                .map((x) => x.trim())
+                .filter(Boolean);
           const detected = detectFormulaFromSubscription(
             { notes: s.subscription_notes || '', level_name: res.level?.name || '' },
             names
@@ -187,6 +192,7 @@ export default function AdminStudentsPage() {
           merged.push({
             ...s,
             _levelName: res.level?.name || '',
+            _subjectNamesText: names.join(', '),
             _formulaCode:
               detected?.code ||
               (/comm/i.test(res.level?.name || '') ? 'communication_seule' : 'primaire_seul'),
@@ -710,7 +716,7 @@ export default function AdminStudentsPage() {
                               {s._formulaLabel}
                             </span>
                           </td>
-                          <td>{(s.subject_names || []).join(', ') || '—'}</td>
+                          <td>{s._subjectNamesText || '—'}</td>
                           <td>
                             <span className={`badge ${badgeClassForPayment(s.subscription_payment_status)}`}>
                               {PAY_LABEL[s.subscription_payment_status] || s.subscription_payment_status || '—'}
