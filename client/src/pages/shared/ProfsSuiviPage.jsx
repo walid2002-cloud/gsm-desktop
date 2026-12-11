@@ -4,6 +4,8 @@ import { useAuth } from '../../auth/AuthContext';
 import MonthPicker from '../../components/shared/MonthPicker';
 import LoadError from '../../components/shared/LoadError';
 import BackButton from '../../components/shared/BackButton';
+import PrintReportButton from '../../components/shared/PrintReportButton';
+import { buildTeacherReportPath } from '../../utils/reportPdf';
 import { openWhatsApp } from '../../utils/whatsapp';
 import { printHtml } from '../../utils/printHtml';
 import {
@@ -303,8 +305,17 @@ export default function ProfsSuiviPage({ embedded = false }) {
         <div className="grid cols-2" style={{ gap: 14 }}>
           {(data?.cards || []).map((card) => (
             <div key={card.teacher_id} className="card" style={{ padding: 14 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                <h3 style={{ margin: 0 }}>{card.teacher_name}</h3>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                  <h3 style={{ margin: 0 }}>{card.teacher_name}</h3>
+                  <PrintReportButton
+                    apiPath={buildTeacherReportPath(card.teacher_id, month)}
+                    showPrint={false}
+                    showDownload={true}
+                    downloadLabel="Télécharger PDF"
+                    className="btn secondary btn-sm"
+                  />
+                </div>
                 <strong style={{ color: pctColor(card.pct) }}>{card.pct}% payé</strong>
               </div>
 

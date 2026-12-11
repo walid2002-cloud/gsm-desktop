@@ -65,7 +65,6 @@ export default function App() {
         { to: '/adm', label: t('nav.home') },
         { to: '/adm/eleves', label: t('nav.students') },
         { to: '/adm/profs-suivi', label: t('nav.profs') },
-        { to: '/adm/profs', label: t('nav.teachers') },
         { to: '/adm/classes', label: t('nav.classes') },
         { to: '/adm/salaires', label: t('nav.salaries') },
         { to: '/adm/finances', label: t('nav.finances') },
