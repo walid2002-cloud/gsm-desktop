@@ -69,6 +69,7 @@ export default function App() {
         { to: '/adm/classes', label: t('nav.classes') },
         { to: '/adm/salaires', label: t('nav.salaries') },
         { to: '/adm/finances', label: t('nav.finances') },
+        { to: '/adm/profs-a-regler', label: 'Paiement profs' },
         { to: '/adm/charges', label: t('nav.charges') },
         { to: '/adm/absences', label: t('nav.absences') },
         { to: '/adm/parametres', label: t('nav.settings') },
