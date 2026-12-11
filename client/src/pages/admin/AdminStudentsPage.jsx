@@ -19,6 +19,7 @@ import { CYCLE_LABELS, isIndependentLevel, levelsGroupedForSelect } from '../../
 import { useAuth } from '../../auth/AuthContext';
 import EditStudentModal from '../../components/shared/EditStudentModal';
 import AddStudentWithEnrollmentModal from '../../components/shared/AddStudentWithEnrollmentModal';
+import PaymentModal from '../../components/shared/PaymentModal';
 import RegistrationFeeCheckbox from '../../components/shared/RegistrationFeeCheckbox';
 import { detectFormulaFromSubscription } from '../../logic/formulas';
 
@@ -55,6 +56,7 @@ export default function AdminStudentsPage() {
   const [editOpen, setEditOpen] = useState(false);
   const [editRow, setEditRow] = useState(null);
   const [addOpen, setAddOpen] = useState(false);
+  const [payTarget, setPayTarget] = useState(null);
   const [enrollStudent, setEnrollStudent] = useState(null);
   const [editEnrollment, setEditEnrollment] = useState(null);
   const [importOpen, setImportOpen] = useState(false);
@@ -678,6 +680,27 @@ export default function AdminStudentsPage() {
               <p className="muted hub-class-meta">Matières : Prim, Communication</p>
             </div>
 
+            {watchCount > 0 && (
+              <div
+                className="card"
+                style={{
+                  marginBottom: 12,
+                  padding: '10px 14px',
+                  borderColor: '#dc2626',
+                  background: '#fef2f2',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 10,
+                  flexWrap: 'wrap',
+                }}
+              >
+                <strong style={{ color: '#b91c1c' }}>
+                  ⚠ {watchCount} élève{watchCount > 1 ? 's' : ''} n’{watchCount > 1 ? 'ont' : 'a'} pas encore payé ce mois-ci.
+                </strong>
+              </div>
+            )}
+
             <div className="filters-bar card">
               <button
                 type="button"
@@ -758,6 +781,25 @@ export default function AdminStudentsPage() {
                       </td>
                       <td>
                         <div className="action-group student-row-actions">
+                          {!readOnly && s.active_subscription_id && s.subscription_payment_status !== 'paye' && (
+                            <button
+                              type="button"
+                              className="btn"
+                              onClick={() =>
+                                setPayTarget({
+                                  subscriptionId: s.active_subscription_id,
+                                  studentId: s.id,
+                                  studentName: s.full_name,
+                                  levelName: s._levelName || 'Primaire & Communication',
+                                  studentPhone: s.student_phone || s.parent_phone || '',
+                                  monthlyPrice: s.subscription_total_price ?? s.monthly_price ?? '',
+                                  expectedAmount: s.subscription_remaining_amount ?? s.subscription_total_price ?? '',
+                                })
+                              }
+                            >
+                              Encaisser
+                            </button>
+                          )}
                           <button type="button" className="btn secondary allow-readonly" onClick={() => openDetail(s.id)}>
                             Voir
                           </button>
@@ -841,6 +883,32 @@ export default function AdminStudentsPage() {
             )}
           </div>
 
+          {((levelData.summary?.late ?? 0) + (levelData.summary?.watch ?? 0)) > 0 && (
+            <div
+              className="card"
+              style={{
+                marginBottom: 12,
+                padding: '10px 14px',
+                borderColor: '#dc2626',
+                background: '#fef2f2',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 10,
+                flexWrap: 'wrap',
+              }}
+            >
+              <strong style={{ color: '#b91c1c' }}>
+                ⚠ {(levelData.summary?.late ?? 0) + (levelData.summary?.watch ?? 0)} élève{((levelData.summary?.late ?? 0) + (levelData.summary?.watch ?? 0)) > 1 ? 's' : ''} n’{((levelData.summary?.late ?? 0) + (levelData.summary?.watch ?? 0)) > 1 ? 'ont' : 'a'} pas encore payé.
+              </strong>
+              {payFilter !== 'late' && (
+                <button type="button" className="btn btn-sm secondary" onClick={() => setPayFilter('late')}>
+                  Voir les non payés
+                </button>
+              )}
+            </div>
+          )}
+
           <div className="filters-bar card">
             <button type="button" className={`btn btn-sm allow-readonly ${!payFilter ? '' : 'secondary'}`} onClick={() => setPayFilter('')}>Tous</button>
             <button type="button" className={`btn btn-sm allow-readonly ${payFilter === 'paye' ? '' : 'secondary'}`} onClick={() => setPayFilter('paye')}>Payés</button>
@@ -912,6 +980,25 @@ export default function AdminStudentsPage() {
                     </td>
                     <td>
                       <div className="action-group student-row-actions">
+                        {!readOnly && s.active_subscription_id && s.subscription_payment_status !== 'paye' && (
+                          <button
+                            type="button"
+                            className="btn"
+                            onClick={() =>
+                              setPayTarget({
+                                subscriptionId: s.active_subscription_id,
+                                studentId: s.id,
+                                studentName: s.full_name,
+                                levelName: levelData?.level?.name || '',
+                                studentPhone: s.student_phone || s.parent_phone || '',
+                                monthlyPrice: s.subscription_total_price ?? s.monthly_price ?? '',
+                                expectedAmount: s.subscription_remaining_amount ?? s.subscription_total_price ?? '',
+                              })
+                            }
+                          >
+                            Encaisser
+                          </button>
+                        )}
                         <button type="button" className="btn secondary allow-readonly" onClick={() => openDetail(s.id, 'class')}>
                           Voir
                         </button>
@@ -954,6 +1041,26 @@ export default function AdminStudentsPage() {
           </div>
         </>
       )}
+
+      <PaymentModal
+        open={Boolean(payTarget)}
+        onClose={() => setPayTarget(null)}
+        subscriptionId={payTarget?.subscriptionId}
+        studentId={payTarget?.studentId}
+        studentName={payTarget?.studentName}
+        levelName={payTarget?.levelName}
+        studentPhone={payTarget?.studentPhone}
+        monthlyPrice={payTarget?.monthlyPrice}
+        expectedAmount={payTarget?.expectedAmount}
+        onSuccess={() => {
+          loadOverview().catch(() => {});
+          if (view === 'class' && selectedLevelId) {
+            loadLevel(selectedLevelId, reportMonth).catch(() => {});
+          } else if (view === 'cycle' && cycleData?.id === 'primaire_communication') {
+            loadCombinedPrimComm(cycleData, reportMonth).catch(() => {});
+          }
+        }}
+      />
 
       <AddStudentWithEnrollmentModal
         open={addOpen}
