@@ -21,7 +21,6 @@ import AdmTeachersPayrollPage from './pages/admin/TeachersPayrollPage';
 import SalairesPage from './pages/admin/SalairesPage';
 import ChargesPage from './pages/shared/ChargesPage';
 import ProfsSuiviPage from './pages/shared/ProfsSuiviPage';
-import CaissePage from './pages/shared/CaissePage';
 import AbsencesPage from './pages/shared/AbsencesPage';
 import { useI18n } from './i18n/LanguageContext';
 
@@ -51,7 +50,6 @@ export default function App() {
     { to: '/sec/alertes', label: t('nav.alerts'), badge: true },
     { to: '/sec/a-appeler', label: t('nav.toCall') },
     { to: '/sec/recus', label: t('nav.receipts') },
-    { to: '/sec/caisse', label: t('nav.caisse') },
     { to: '/sec/charges', label: t('nav.charges') },
     { to: '/sec/absences', label: t('nav.absences') },
   ];
@@ -62,7 +60,6 @@ export default function App() {
         { to: '/adm/profs-suivi', label: t('nav.profs') },
         { to: '/adm/finances', label: t('nav.finances') },
         { to: '/adm/salaires', label: t('nav.salaries') },
-        { to: '/adm/caisse', label: t('nav.caisse') },
       ]
     : [
         { to: '/adm', label: t('nav.home') },
@@ -72,7 +69,6 @@ export default function App() {
         { to: '/adm/classes', label: t('nav.classes') },
         { to: '/adm/salaires', label: t('nav.salaries') },
         { to: '/adm/finances', label: t('nav.finances') },
-        { to: '/adm/caisse', label: t('nav.caisse') },
         { to: '/adm/charges', label: t('nav.charges') },
         { to: '/adm/absences', label: t('nav.absences') },
         { to: '/adm/parametres', label: t('nav.settings') },
@@ -103,7 +99,6 @@ export default function App() {
         <Route path="alertes" element={<SecAlerts />} />
         <Route path="a-appeler" element={<SecCallList />} />
         <Route path="recus" element={<SecReceipts />} />
-        <Route path="caisse" element={<CaissePage />} />
         <Route path="charges" element={<ChargesPage />} />
         <Route path="absences" element={<AbsencesPage />} />
       </Route>
@@ -126,7 +121,6 @@ export default function App() {
         <Route path="profs" element={<AdmTeachers />} />
         <Route path="classes" element={<AdmClassAnalytics />} />
         <Route path="finances" element={<AdmFinances />} />
-        <Route path="caisse" element={<CaissePage />} />
         <Route path="charges" element={<ChargesPage />} />
         <Route path="absences" element={<AbsencesPage />} />
         <Route path="parametres" element={<AdmSettings />} />
