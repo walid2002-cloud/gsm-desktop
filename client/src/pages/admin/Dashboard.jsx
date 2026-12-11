@@ -77,10 +77,6 @@ export default function AdmDashboard() {
           <div className="label">{t('dash.enrolledMonth')}</div>
           <div className="value">{d?.enrolledThisMonth ?? 0}</div>
         </div>
-        <div className="card stat">
-          <div className="label">{t('dash.departedMonth')}</div>
-          <div className="value">{d?.departedThisMonth ?? 0}</div>
-        </div>
         <button type="button" className="card stat stat-warning stat-clickable" onClick={() => nav('/adm/finances?tab=encaissements')}>
           <div className="label">{t('dash.remaining')}</div>
           <div className="value">{formatMoney(d?.remainingToCollect)}</div>
@@ -94,10 +90,6 @@ export default function AdmDashboard() {
         <div className="card stat">
           <div className="label">{t('dash.schoolShare')}</div>
           <div className="value">{formatMoney(d?.estimatedSchoolShareMonth)}</div>
-        </div>
-        <div className="card stat">
-          <div className="label">{t('dash.teacherShare')}</div>
-          <div className="value">{formatMoney(d?.estimatedTeacherShareMonth)}</div>
         </div>
         <div className="card stat">
           <div className="label">{t('dash.activeTeachers')}</div>
