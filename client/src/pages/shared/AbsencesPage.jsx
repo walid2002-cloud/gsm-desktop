@@ -3,6 +3,13 @@ import { api } from '../../api/client';
 import { openWhatsApp } from '../../utils/whatsapp';
 import LoadError from '../../components/shared/LoadError';
 
+function shiftIsoDate(isoDate, deltaDays) {
+  const [y, m, d] = String(isoDate || '').split('-').map(Number);
+  if (!y || !m || !d) return new Date().toISOString().slice(0, 10);
+  const dt = new Date(Date.UTC(y, m - 1, d + deltaDays));
+  return dt.toISOString().slice(0, 10);
+}
+
 export default function AbsencesPage() {
   const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [levels, setLevels] = useState([]);
@@ -61,6 +68,27 @@ export default function AbsencesPage() {
     return map;
   }, [absData]);
 
+  const monthlyDatesByStudent = useMemo(() => {
+    const map = {};
+    for (const item of absData?.items || []) {
+      const sid = Number(item.student_id);
+      if (!map[sid]) map[sid] = [];
+      if (item.absence_date) map[sid].push(item.absence_date);
+    }
+    return map;
+  }, [absData]);
+
+  const highAbsenceStudents = useMemo(() => {
+    return students
+      .map((s) => ({
+        ...s,
+        absencesCount: monthlyCountByStudent[Number(s.id)] || 0,
+        absenceDates: [...new Set(monthlyDatesByStudent[Number(s.id)] || [])].sort(),
+      }))
+      .filter((s) => s.absencesCount >= 3)
+      .sort((a, b) => b.absencesCount - a.absencesCount || String(a.full_name || '').localeCompare(String(b.full_name || ''), 'fr'));
+  }, [students, monthlyCountByStudent, monthlyDatesByStudent]);
+
   const filteredStudents = useMemo(() => {
     const q = search.trim().toLowerCase();
     if (!q) return students;
@@ -99,7 +127,32 @@ export default function AbsencesPage() {
             Suivi par séance et récapitulatif mensuel (alerte en rouge à partir de 3 absences).
           </p>
         </div>
-        <input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            className="btn btn-sm secondary"
+            onClick={() => setDate((d) => shiftIsoDate(d, -1))}
+            title="Jour précédent"
+          >
+            ‹ Précédent
+          </button>
+          <input type="date" value={date} onChange={(e) => setDate(e.target.value)} aria-label="Date de la séance" />
+          <button
+            type="button"
+            className="btn btn-sm secondary"
+            onClick={() => setDate(new Date().toISOString().slice(0, 10))}
+          >
+            Aujourd’hui
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm secondary"
+            onClick={() => setDate((d) => shiftIsoDate(d, 1))}
+            title="Jour suivant"
+          >
+            Suivant ›
+          </button>
+        </div>
       </div>
 
       {err && <LoadError message={err} onRetry={loadAbsences} />}
@@ -108,6 +161,77 @@ export default function AbsencesPage() {
           Table Absences en attente de la migration SQL v3 (`20261210000001_gsm_v3_features.sql`).
         </div>
       )}
+
+      <div
+        className="card"
+        style={{
+          padding: 14,
+          marginBottom: 14,
+          borderColor: highAbsenceStudents.length > 0 ? '#dc2626' : undefined,
+          background: highAbsenceStudents.length > 0 ? '#fef2f2' : undefined,
+        }}
+      >
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: highAbsenceStudents.length > 0 ? 10 : 0 }}>
+          <strong style={{ color: highAbsenceStudents.length > 0 ? '#b91c1c' : 'var(--text)' }}>
+            Élèves très absents ce mois (3 absences et plus) — {highAbsenceStudents.length}
+          </strong>
+          <span className="muted" style={{ fontSize: 12 }}>
+            Mois : {date.slice(0, 7)}
+          </span>
+        </div>
+        {highAbsenceStudents.length === 0 ? (
+          <p className="muted" style={{ margin: '4px 0 0', fontSize: 13 }}>
+            Aucun élève n’a atteint 3 absences ce mois-ci dans cette classe.
+          </p>
+        ) : (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            {highAbsenceStudents.map((s) => (
+              <div
+                key={s.id}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 10,
+                  flexWrap: 'wrap',
+                  padding: '8px 10px',
+                  background: '#fff',
+                  borderRadius: 8,
+                  border: '1px solid #fecaca',
+                }}
+              >
+                <div>
+                  <strong>{s.full_name}</strong>{' '}
+                  <span className="badge danger" style={{ marginLeft: 6 }}>
+                    {s.absencesCount} absences
+                  </span>
+                  {s.absenceDates.length > 0 && (
+                    <div className="muted" style={{ fontSize: 12, marginTop: 2 }}>
+                      Dates : {s.absenceDates.join(', ')}
+                    </div>
+                  )}
+                </div>
+                {s.parent_phone ? (
+                  <button
+                    type="button"
+                    className="btn btn-sm secondary"
+                    onClick={() =>
+                      openWhatsApp(
+                        s.parent_phone,
+                        `Bonjour, nous vous informons que ${s.full_name} cumule ${s.absencesCount} absences ce mois-ci (${currentLevel?.name || ''}).`
+                      )
+                    }
+                  >
+                    Prévenir le parent
+                  </button>
+                ) : (
+                  <span className="muted" style={{ fontSize: 12 }}>Tél. parent non renseigné</span>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
 
       <div className="card" style={{ padding: 14, marginBottom: 14 }}>
         <div className="filters-bar" style={{ marginBottom: 10 }}>
