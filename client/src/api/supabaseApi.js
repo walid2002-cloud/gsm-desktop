@@ -2378,6 +2378,18 @@ export async function supabaseLogout() {
   await supabase.auth.signOut();
 }
 
+/** Modifier son propre nom affiché (politique RLS « profiles_update_own »). */
+export async function supabaseUpdateMyName(name) {
+  const clean = String(name || '').trim();
+  if (!clean || clean.length > 80) throw new Error('Nom invalide (1 à 80 caractères).');
+  const me = await meRole();
+  const { error } = await supabase.from('profiles').update({ name: clean }).eq('id', me.id);
+  if (error) errFrom(error);
+  clearApiCache();
+  const fresh = await meRole();
+  return { user: fresh };
+}
+
 export async function supabaseChangePassword(currentPassword, newPassword) {
   const {
     data: { user },

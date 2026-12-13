@@ -86,6 +86,16 @@ export function AuthProvider({ children }) {
         if (data.token) setToken(data.token);
         setUser(data.user);
       },
+      async updateMyName(name) {
+        if (isSupabaseMode) {
+          const { supabaseUpdateMyName } = await import('../api/supabaseApi');
+          const data = await supabaseUpdateMyName(name);
+          setUser((u) => ({ ...u, ...data.user }));
+          return;
+        }
+        const data = await api('/auth/me', { method: 'PATCH', body: { name } });
+        setUser((u) => ({ ...u, ...data.user }));
+      },
       async logout() {
         if (isSupabaseMode) {
           const { supabaseLogout } = await import('../api/supabaseApi');

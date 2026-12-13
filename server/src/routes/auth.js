@@ -78,6 +78,14 @@ router.get('/me', authMiddleware, (req, res) => {
   res.json({ user: req.user });
 });
 
+/** Modifier son propre nom affiché (ex. bandeau « Bonjour, … »). */
+router.patch('/me', authMiddleware, (req, res) => {
+  const name = String(req.body?.name || '').trim();
+  if (!name || name.length > 80) return res.status(400).json({ error: 'Nom invalide (1 à 80 caractères).' });
+  db.prepare(`UPDATE users SET name = ? WHERE id = ?`).run(name, req.user.id);
+  res.json({ user: { ...req.user, name } });
+});
+
 router.post('/change-password', authMiddleware, (req, res) => {
   const { current_password, new_password } = req.body || {};
   if (!current_password || !new_password) {

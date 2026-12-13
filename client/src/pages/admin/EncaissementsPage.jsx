@@ -8,13 +8,16 @@ import { usePaymentRefresh } from '../../context/DataRefreshContext';
 import { formatMoney } from '../../utils/format';
 import { CYCLE_LABELS, CYCLE_ORDER } from '../../utils/cycles';
 import StudentId from '../../components/ui/StudentId';
+import StatCard from '../../components/ui/StatCard';
+import RevenueByLevel from '../../components/ui/RevenueByLevel';
+import { AlarmClock, Banknote, ChevronRight, Receipt, Target, Wallet } from 'lucide-react';
 
 function CycleClassCards({ levels, onOpen }) {
   if (!levels?.length) return null;
   return (
     <div className="class-cards">
       {levels.map((lv) => (
-        <div key={lv.level_id} className="class-card">
+        <button type="button" key={lv.level_id} className="class-card class-card-v2" onClick={() => onOpen(lv.level_id)}>
           <div className="class-card-head">
             <h4>{lv.level_name}</h4>
             <span className="muted">{lv.total_students} élèves</span>
@@ -24,13 +27,21 @@ function CycleClassCards({ levels, onOpen }) {
             <div><span className="muted">Encaissé</span><strong>{formatMoney(lv.collected_total)}</strong></div>
             <div><span className="muted">Reste</span><strong>{formatMoney(lv.remaining_total)}</strong></div>
           </div>
+          <div className="progress-bar class-card-progress" aria-hidden="true">
+            <div
+              className="progress-fill"
+              style={{ width: `${Math.min(100, Math.round((Number(lv.collected_total || 0) / Math.max(1, Number(lv.expected_total || 0))) * 100))}%` }}
+            />
+          </div>
           <p className="class-card-meta muted">
-            {lv.paid_students} à jour · {lv.late_students} en retard
+            <span>
+              {lv.paid_students} à jour · {lv.late_students} en retard
+            </span>
+            <span className="class-card-open">
+              Voir <ChevronRight size={15} />
+            </span>
           </p>
-          <button type="button" className="btn btn-sm" onClick={() => onOpen(lv.level_id)}>
-            Voir
-          </button>
-        </div>
+        </button>
       ))}
     </div>
   );
@@ -129,14 +140,15 @@ export default function EncaissementsPage() {
 
       {view === 'monthly' && s && (
         <>
-          <div className="grid cols-5 kpi-row">
-            <div className="card stat"><div className="label">Total attendu (cours)</div><div className="value">{formatMoney(s.expected_total)}</div></div>
-            <div className="card stat"><div className="label">Encaissé (cours)</div><div className="value">{formatMoney(s.collected_total)}</div></div>
-            <div className="card stat"><div className="label">Frais d’inscription ({regFees.count || 0})</div><div className="value">{formatMoney(regFees.total || 0)}</div></div>
-            <div className="card stat stat-warning"><div className="label">Reste (cours)</div><div className="value">{formatMoney(s.remaining_total)}</div></div>
-            <div className="card stat stat-danger"><div className="label">En retard</div><div className="value">{s.students_late} élèves</div></div>
+          <div className="grid cols-5 kpi-row stagger">
+            <StatCard icon={Target} tone="slate" label="Total attendu (cours)" value={s.expected_total} format={formatMoney} />
+            <StatCard icon={Banknote} tone="green" label="Encaissé (cours)" value={s.collected_total} format={formatMoney} hint={`${Math.round(Number(s.collection_rate) || 0)} % encaissé`} />
+            <StatCard icon={Receipt} tone="blue" label={`Frais d’inscription (${regFees.count || 0})`} value={regFees.total || 0} format={formatMoney} />
+            <StatCard icon={Wallet} tone="amber" className="stat-warning" label="Reste (cours)" value={s.remaining_total} format={formatMoney} />
+            <StatCard icon={AlarmClock} tone="red" className="stat-danger" label="En retard" value={s.students_late} format={(n) => `${Math.round(n)} élèves`} />
           </div>
-          <p className="muted collection-rate-hint">{Math.round(Number(s.collection_rate) || 0)} % encaissé · {formatMonthLabel(month)}</p>
+
+          <RevenueByLevel overview={overview} month={month} onOpen={openClass} />
 
           {CYCLE_ORDER.map((cycle) => {
             const levels = overview.cycles?.[cycle] || [];
