@@ -2394,3 +2394,23 @@ button.dash-hero-kpi:hover {
   vertical-align: -2px;
   opacity: 0.7;
 }
+
+/* Identifiant élève (ex. TC-0123) */
+.student-id {
+  display: inline-flex;
+  align-items: center;
+  margin-inline-start: 6px;
+  padding: 1px 7px;
+  border-radius: 6px;
+  border: 1px solid var(--gsm-primary-border);
+  background: var(--gsm-primary-softer);
+  color: var(--gsm-primary-dark);
+  font: 600 11.5px/1.6 ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  vertical-align: 1px;
+}
+
+.modal-header h3 .student-id {
+  font-size: 12.5px;
+}

@@ -22,6 +22,7 @@ import AddStudentWithEnrollmentModal from '../../components/shared/AddStudentWit
 import PaymentModal from '../../components/shared/PaymentModal';
 import RegistrationFeeCheckbox from '../../components/shared/RegistrationFeeCheckbox';
 import { detectFormulaFromSubscription } from '../../logic/formulas';
+import StudentId from '../../components/ui/StudentId';
 
 function monthTitle(ym) {
   const [y, m] = String(ym || '').split('-');
@@ -550,7 +551,7 @@ export default function AdminStudentsPage() {
             {searchResults.length === 0 && <div className="search-empty">Aucun élève trouvé</div>}
             {searchResults.map((s) => (
               <button key={s.id} type="button" className="search-item" onClick={() => openDetail(s.id, 'search')}>
-                <strong>{s.full_name}</strong>
+                <strong>{s.full_name} <StudentId id={s.id} levelName={s.level_name} /></strong>
                 <span>{s.level_name}{s.student_phone ? ` · ${s.student_phone}` : ''}</span>
               </button>
             ))}
@@ -747,7 +748,7 @@ export default function AdminStudentsPage() {
                 <tbody>
                   {filteredCombinedStudents.map((s) => (
                     <tr key={s.id}>
-                      <td>{s.full_name}</td>
+                      <td>{s.full_name} <StudentId id={s.id} levelName={s.level_name} /></td>
                       <td>
                         <span className={`badge ${s._formulaCode === 'pack_primaire_communication' ? 'ok' : 'neutral'}`}>
                           {s._formulaLabel}
@@ -936,7 +937,7 @@ export default function AdminStudentsPage() {
                 )}
                 {filteredStudents.map((s) => (
                   <tr key={s.id}>
-                    <td>{s.full_name}</td>
+                    <td>{s.full_name} <StudentId id={s.id} levelName={levelData?.level?.name} /></td>
                     {readOnly && (
                       <td>
                         {!s.active_subscription_id ? (

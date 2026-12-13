@@ -15,6 +15,7 @@ import {
   detectFormulaFromSubscription,
   resolveFormulaSubjectIds,
 } from '../../logic/formulas';
+import StudentId from '../../components/ui/StudentId';
 
 function makeIdempotencyKey(subId, subjectId, month) {
   return `addsubj-${subId}-${subjectId}-${month}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -307,7 +308,7 @@ export default function EditStudentModal({
   }
 
   return (
-    <Modal wide title={`Modifier l’élève · ${student.full_name}`} onClose={onClose}>
+    <Modal wide title={<>Modifier l’élève · {student.full_name} <StudentId id={student.id} levelName={student.level_name} /></>} onClose={onClose}>
       <div className="tab-bar" style={{ marginBottom: 14 }}>
         <button
           type="button"

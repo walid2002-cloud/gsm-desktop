@@ -94,6 +94,14 @@ router.get('/', (req, res) => {
   res.json({ students: rows });
 });
 
+/** Classe de chaque élève (pour les identifiants du type TC-0123). */
+router.get('/codes', (req, res) => {
+  const rows = db
+    .prepare(`SELECT s.id, COALESCE(l.name, '') AS level_name FROM students s LEFT JOIN levels l ON l.id = s.level_id`)
+    .all();
+  res.json({ levels: Object.fromEntries(rows.map((r) => [r.id, r.level_name])) });
+});
+
 router.get('/stats', (req, res) => {
   const isAdmin = req.user.role === 'ADMIN';
   const active = db.prepare(`SELECT COUNT(*) AS c FROM students WHERE status = 'active'`).get().c;

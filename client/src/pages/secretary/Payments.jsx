@@ -14,6 +14,7 @@ import { formatMoney } from '../../utils/format';
 import { collectPayments, expectedCollectAmount } from '../../utils/collectPayments';
 import LoadError from '../../components/shared/LoadError';
 import { CYCLE_LABELS, CYCLE_ORDER } from '../../utils/cycles';
+import StudentId from '../../components/ui/StudentId';
 
 const FILTERS = [
   { id: '', label: 'Tous' },
@@ -310,7 +311,7 @@ export default function SecPayments() {
                         ) : null}
                       </td>
                       <td>
-                        <div className="student-cell-name">{st.full_name}</div>
+                        <div className="student-cell-name">{st.full_name} <StudentId id={st.student_id} levelName={classData.level?.name} /></div>
                         <div className="muted">{st.student_phone || 'Sans numéro'}</div>
                       </td>
                       <td>{st.monthly_price != null ? formatMoney(st.monthly_price) : '—'}</td>

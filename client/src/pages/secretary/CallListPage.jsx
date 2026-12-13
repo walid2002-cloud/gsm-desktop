@@ -5,6 +5,7 @@ import PaymentModal from '../../components/shared/PaymentModal';
 import { useDataRefresh, usePaymentRefresh } from '../../context/DataRefreshContext';
 import { formatDateFr } from '../../utils/whatsapp';
 import { formatMoney } from '../../utils/format';
+import StudentId from '../../components/ui/StudentId';
 
 const CALL_STATUSES = [
   { id: 'a_appeler', label: 'À appeler' },
@@ -136,7 +137,7 @@ export default function CallListPage() {
             )}
             {rows.map((r) => (
               <tr key={r.student_id} className="row-late">
-                <td>{r.full_name}</td>
+                <td>{r.full_name} <StudentId id={r.student_id} levelName={r.level_name} /></td>
                 <td>{r.level_name}</td>
                 <td>{r.phone || '—'}</td>
                 <td>{formatMoney(r.amount_due)}</td>

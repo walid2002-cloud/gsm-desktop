@@ -8,6 +8,7 @@ import { useDataRefresh, usePaymentRefresh } from '../../context/DataRefreshCont
 import { formatDateFr } from '../../utils/whatsapp';
 import { formatMoney } from '../../utils/format';
 import { collectPayments, expectedCollectAmount } from '../../utils/collectPayments';
+import StudentId from '../../components/ui/StudentId';
 
 const TABS = [
   { id: 'late', label: 'À réclamer', className: 'alert-late', countKey: 'late' },
@@ -173,7 +174,7 @@ export default function SecAlerts() {
                       }}
                     />
                     <div className="alert-row-main">
-                      <strong>{r.full_name}</strong>
+                      <strong>{r.full_name}</strong> <StudentId id={r.student_id} levelName={r.level_name} />
                       <span>{formatMoney(amount)}</span>
                       <span>Échéance : {formatDateFr(r.due_date)}</span>
                       {r.isPartial && <span className="muted"> — partiel</span>}

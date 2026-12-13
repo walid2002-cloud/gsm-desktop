@@ -20,6 +20,7 @@ import { buildLevelSubjectBreakdown } from '../logic/subjectMonth.js';
 import { handleSupabaseApiV3, fetchRegistrationFeesForMonth } from './supabaseApiV3.js';
 import { computeMonthTotalsWithFees } from '../logic/registrationFees.js';
 import { computeFollowUp } from '../logic/followUp.js';
+import { parseStudentCode, studentCode } from '../utils/studentCode.js';
 import {
   buildStudentsTemplateAoA,
   buildTeachersTemplateAoA,
@@ -2208,10 +2209,34 @@ export async function supabaseApi(path, options = {}) {
     if (error) errFrom(error);
     return data;
   }
+  if (pathname === '/students/codes') {
+    return cached('studentCodes', 60000, async () => {
+      const [{ data: st, error: e1 }, { data: lv, error: e2 }] = await Promise.all([
+        supabase.from('students').select('id, level_id'),
+        supabase.from('levels').select('id, name'),
+      ]);
+      if (e1) errFrom(e1);
+      if (e2) errFrom(e2);
+      const nameById = Object.fromEntries((lv || []).map((l) => [Number(l.id), l.name]));
+      return {
+        levels: Object.fromEntries((st || []).map((x) => [Number(x.id), nameById[Number(x.level_id)] || ''])),
+      };
+    });
+  }
   if (pathname === '/search') {
-    const q = query.q || '';
-    const { data: st } = await supabase.from('students').select('id, full_name, student_phone').ilike('full_name', `%${q}%`).limit(20);
-    return { students: st || [], teachers: [], payments: [] };
+    const q = String(query.q || '').trim();
+    const codeId = parseStudentCode(q);
+    let stQuery = supabase.from('students').select('id, full_name, student_phone, level_id');
+    if (codeId != null) stQuery = stQuery.eq('id', codeId);
+    else if (/^[\d\s+]{4,}$/.test(q)) stQuery = stQuery.or(`student_phone.ilike.%${q.replace(/\s/g, '')}%,parent_phone.ilike.%${q.replace(/\s/g, '')}%`);
+    else stQuery = stQuery.ilike('full_name', `%${q}%`);
+    const [{ data: st }, { data: lv }] = await Promise.all([stQuery.limit(20), supabase.from('levels').select('id, name')]);
+    const nameById = Object.fromEntries((lv || []).map((l) => [Number(l.id), l.name]));
+    const students = (st || []).map((x) => {
+      const level_name = nameById[Number(x.level_id)] || '';
+      return { ...x, level_name, code: studentCode(x.id, level_name) };
+    });
+    return { students, teachers: [], payments: [] };
   }
   if (pathname.startsWith('/receipts/for-payment/')) {
     const paymentId = Number(parts[2]);

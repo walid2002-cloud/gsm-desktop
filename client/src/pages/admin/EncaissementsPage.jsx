@@ -7,6 +7,7 @@ import { formatMonthLabel } from '../../utils/month';
 import { usePaymentRefresh } from '../../context/DataRefreshContext';
 import { formatMoney } from '../../utils/format';
 import { CYCLE_LABELS, CYCLE_ORDER } from '../../utils/cycles';
+import StudentId from '../../components/ui/StudentId';
 
 function CycleClassCards({ levels, onOpen }) {
   if (!levels?.length) return null;
@@ -176,7 +177,7 @@ export default function EncaissementsPage() {
               <tbody>
                 {(classData.students || []).map((st) => (
                   <tr key={st.student_id}>
-                    <td>{st.full_name}</td>
+                    <td>{st.full_name} <StudentId id={st.student_id} levelName={classData.level?.name} /></td>
                     <td>{formatMoney(st.monthly_price)}</td>
                     <td>{formatMoney(st.paid_this_month)}</td>
                     <td>{formatMoney(st.remaining_this_month)}</td>
