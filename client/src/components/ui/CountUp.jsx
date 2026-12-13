@@ -3,11 +3,14 @@ import React, { useEffect, useRef, useState } from 'react';
 const reduceMotion =
   typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
-/** Fait défiler un nombre de sa valeur précédente vers la nouvelle (≈0,9 s). */
-export default function CountUp({ value, format = (n) => String(Math.round(n)), duration = 900 }) {
+/**
+ * Affiche le nombre tout de suite ; quand il change ensuite (données fraîches),
+ * il défile de l'ancienne valeur vers la nouvelle.
+ */
+export default function CountUp({ value, format = (n) => String(Math.round(n)), duration = 600 }) {
   const target = Number(value) || 0;
-  const [shown, setShown] = useState(reduceMotion ? target : 0);
-  const fromRef = useRef(0);
+  const [shown, setShown] = useState(target);
+  const fromRef = useRef(target);
 
   useEffect(() => {
     if (reduceMotion) {
@@ -15,6 +18,10 @@ export default function CountUp({ value, format = (n) => String(Math.round(n)), 
       return undefined;
     }
     const from = fromRef.current;
+    if (from === target) {
+      setShown(target);
+      return undefined;
+    }
     const start = performance.now();
     let raf;
     const tick = (now) => {

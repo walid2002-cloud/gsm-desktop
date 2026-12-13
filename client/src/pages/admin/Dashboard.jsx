@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { useInstantCache } from '../../hooks/useInstantCache';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../../api/client';
 import { usePaymentRefresh } from '../../context/DataRefreshContext';
@@ -7,6 +8,8 @@ import { formatMoney } from '../../utils/format';
 import {
   AlarmClock,
   Banknote,
+  ChevronDown,
+  ChevronUp,
   CalendarCheck,
   GraduationCap,
   HandCoins,
@@ -32,9 +35,10 @@ const RANGES = [
 export default function AdmDashboard() {
   const nav = useNavigate();
   const { t } = useI18n();
-  const [d, setD] = useState(null);
-  const [byLevel, setByLevel] = useState([]);
-  const [evolution, setEvolution] = useState(null);
+  const [d, setD] = useInstantCache('adm-dashboard');
+  const [byLevel, setByLevel] = useInstantCache('adm-by-level', []);
+  const [evolution, setEvolution] = useInstantCache(`adm-evolution`);
+  const [showDetails, setShowDetails] = useState(false);
   const [range, setRange] = useState('6m');
   const [cycle, setCycle] = useState('');
 
@@ -45,7 +49,7 @@ export default function AdmDashboard() {
       api('/dashboard/by-level').then((bl) => setByLevel(bl.byLevel || [])),
       api(`/dashboard/student-evolution?range=${range}${cycle ? `&cycle=${cycle}` : ''}`).then(setEvolution),
     ]);
-  }, [range, cycle]);
+  }, [range, cycle, setD, setByLevel, setEvolution]);
 
   useEffect(() => {
     load().catch(() => {});
@@ -84,26 +88,9 @@ export default function AdmDashboard() {
       />
       <div className="grid cols-4 stagger">
         <StatCard icon={Banknote} tone="green" loading={!d} label={t('dash.todayCollect')} value={d?.paymentsToday} format={formatMoney} hint={t('dash.see')} onClick={() => nav('/adm/finances?tab=encaissements')} />
-        <StatCard icon={TrendingUp} tone="violet" loading={!d} label={t('dash.monthCollect')} value={d?.monthCollected} format={formatMoney} />
-        <StatCard
-          icon={Receipt}
-          tone="blue"
-          loading={!d}
-          label="Frais d’inscription encaissés"
-          value={d?.registrationFeesMonth}
-          format={formatMoney}
-          hint={`${d?.registrationFeesCount ?? 0} élève${(d?.registrationFeesCount ?? 0) !== 1 ? 's' : ''} ce mois-ci`}
-          onClick={() => nav('/adm/finances?tab=encaissements')}
-        />
-        <StatCard icon={Users} tone="teal" loading={!d} label={t('dash.activeStudents')} value={d?.activeStudents} />
         <StatCard icon={UserPlus} tone="pink" loading={!d} label={t('dash.enrolledMonth')} value={d?.enrolledThisMonth} />
-        <StatCard icon={Wallet} tone="amber" loading={!d} className="stat-warning" label={t('dash.remaining')} value={d?.remainingToCollect} format={formatMoney} hint={t('dash.see')} onClick={() => nav('/adm/finances?tab=encaissements')} />
-        <StatCard icon={AlarmClock} tone="red" loading={!d} className="stat-danger" label={t('dash.lateStudents')} value={d?.lateCount} hint={t('dash.seeList')} onClick={() => nav('/adm/eleves-en-retard')} />
-        <StatCard icon={Landmark} tone="violet" loading={!d} label={t('dash.schoolShare')} value={d?.estimatedSchoolShareMonth} format={formatMoney} />
-        <StatCard icon={GraduationCap} tone="blue" loading={!d} label={t('dash.activeTeachers')} value={d?.teacherPayroll?.active_teachers} />
         <StatCard icon={HandCoins} tone="amber" loading={!d} className="stat-warning" label={t('dash.toPayTeachers')} value={d?.teacherPayroll?.total_to_pay} format={formatMoney} hint={t('dash.see')} onClick={() => nav('/adm/profs-a-regler')} />
-        <StatCard icon={UserCheck} tone="green" loading={!d} label={t('dash.teachersPaid')} value={d?.teacherPayroll?.teachers_paid} hint={t('dash.seeList')} onClick={() => nav('/adm/profs-payes')} />
-        <StatCard icon={CalendarCheck} tone="slate" loading={!d} className="stat-warning" label="Charges du centre (mois)" value={d?.chargesMonth} format={formatMoney} hint={t('dash.see')} onClick={() => nav('/adm/charges')} />
+        <StatCard icon={Landmark} tone="violet" loading={!d} label={t('dash.schoolShare')} value={d?.estimatedSchoolShareMonth} format={formatMoney} />
       </div>
 
       <div className="card" style={{ marginTop: 20 }}>
@@ -157,7 +144,21 @@ export default function AdmDashboard() {
         </div>
       </div>
 
-      <div className="grid cols-2" style={{ marginTop: 20 }}>
+      <div className="details-toggle-row">
+        <button type="button" className="btn secondary" onClick={() => setShowDetails((v) => !v)} aria-expanded={showDetails}>
+          {showDetails ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+          {showDetails ? 'Masquer les détails' : 'Plus de détails'}
+        </button>
+      </div>
+      {showDetails && (
+        <div className="details-panel">
+          <div className="grid cols-4 stagger">
+            <StatCard icon={Receipt} tone="blue" label="Frais d’inscription encaissés" value={d?.registrationFeesMonth} format={formatMoney} hint={`${d?.registrationFeesCount ?? 0} élève${(d?.registrationFeesCount ?? 0) !== 1 ? 's' : ''} ce mois-ci`} onClick={() => nav('/adm/finances?tab=encaissements')} />
+            <StatCard icon={GraduationCap} tone="blue" label={t('dash.activeTeachers')} value={d?.teacherPayroll?.active_teachers} />
+            <StatCard icon={UserCheck} tone="green" label={t('dash.teachersPaid')} value={d?.teacherPayroll?.teachers_paid} hint={t('dash.seeList')} onClick={() => nav('/adm/profs-payes')} />
+            <StatCard icon={CalendarCheck} tone="slate" label="Charges du centre (mois)" value={d?.chargesMonth} format={formatMoney} hint={t('dash.see')} onClick={() => nav('/adm/charges')} />
+          </div>
+          <div className="grid cols-2" style={{ marginTop: 20 }}>
         <div className="card">
           <h3 style={{ marginTop: 0 }}>{t('dash.daily')}</h3>
           <div className="bar-chart">
@@ -191,9 +192,9 @@ export default function AdmDashboard() {
             </tbody>
           </table>
         </div>
-      </div>
+          </div>
 
-      <div className="card" style={{ marginTop: 20 }}>
+          <div className="card" style={{ marginTop: 20 }}>
         <h3 style={{ marginTop: 0 }}>{t('dash.collectByLevel')}</h3>
         <table className="table">
           <thead>
@@ -211,7 +212,9 @@ export default function AdmDashboard() {
             ))}
           </tbody>
         </table>
-      </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

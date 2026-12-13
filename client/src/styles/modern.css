@@ -2362,3 +2362,14 @@ html[dir='rtl'] .progress-fill {
     gap: 8px;
   }
 }
+
+.details-toggle-row {
+  display: flex;
+  justify-content: center;
+  margin-top: 20px;
+}
+
+.details-panel {
+  margin-top: 16px;
+  animation: gsm-rise 0.4s var(--ease) backwards;
+}

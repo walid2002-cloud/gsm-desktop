@@ -6,6 +6,7 @@ import BulkCollectBar from '../../components/shared/BulkCollectBar';
 import LoadError from '../../components/shared/LoadError';
 import { formatLevelShort } from '../../components/shared/constants';
 import { useDataRefresh, usePaymentRefresh } from '../../context/DataRefreshContext';
+import { useInstantCache } from '../../hooks/useInstantCache';
 import { formatMoney } from '../../utils/format';
 import { collectPayments, expectedCollectAmount } from '../../utils/collectPayments';
 import { AlarmClock, Banknote, CalendarClock, CreditCard, Users } from 'lucide-react';
@@ -16,7 +17,7 @@ import StatCard from '../../components/ui/StatCard';
 export default function SecDashboard() {
   const nav = useNavigate();
   const { notifyPaymentRecorded } = useDataRefresh();
-  const [d, setD] = useState(null);
+  const [d, setD] = useInstantCache('sec-dashboard');
   const [todayTasks, setTodayTasks] = useState([]);
   const [payModal, setPayModal] = useState(null);
   const [selected, setSelected] = useState(() => new Set());
@@ -32,7 +33,6 @@ export default function SecDashboard() {
       api('/alerts?status=due_today'),
     ]);
     if (dashR.status !== 'fulfilled') {
-      setD(null);
       throw dashR.reason || new Error('Impossible de charger l’accueil.');
     }
     setD(dashR.value);
@@ -45,7 +45,7 @@ export default function SecDashboard() {
     if (overdueR.status === 'rejected' || todayR.status === 'rejected') {
       setErr('Certaines alertes n’ont pas pu être chargées.');
     }
-  }, []);
+  }, [setD]);
 
   useEffect(() => {
     loadDashboard().catch((e) => setErr(e.message || 'Impossible de charger les données. Réessayer.'));
