@@ -5,6 +5,7 @@ import { printReceipt } from '../../utils/receiptPrint';
 import { formatDateFr } from '../../utils/whatsapp';
 import { usePaymentRefresh } from '../../context/DataRefreshContext';
 import { formatMoney } from '../../utils/format';
+import StudentId from '../../components/ui/StudentId';
 
 export default function SecReceipts() {
   const [payments, setPayments] = useState([]);
@@ -71,7 +72,7 @@ export default function SecReceipts() {
             {payments.map((p) => (
               <tr key={p.id}>
                 <td>{formatDateFr(p.payment_date)}</td>
-                <td>{p.student_name}</td>
+                <td>{p.student_name} <StudentId id={p.student_id} /></td>
                 <td>{formatMoney(p.amount)}</td>
                 <td>{p.receipt_number || '—'}</td>
                 <td>

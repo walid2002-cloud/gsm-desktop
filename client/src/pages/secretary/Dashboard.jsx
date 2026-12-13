@@ -13,6 +13,7 @@ import { AlarmClock, Banknote, CalendarClock, CreditCard, Users } from 'lucide-r
 import CountUp from '../../components/ui/CountUp';
 import DashboardHero from '../../components/ui/DashboardHero';
 import StatCard from '../../components/ui/StatCard';
+import StudentId from '../../components/ui/StudentId';
 
 export default function SecDashboard() {
   const nav = useNavigate();
@@ -96,7 +97,11 @@ export default function SecDashboard() {
         subtitle="Ce que vous devez faire aujourd'hui."
         highlights={[
           { label: 'Encaissé aujourd’hui', value: d ? <CountUp value={d.paymentsTodayAmount} format={formatMoney} /> : '…' },
-          { label: 'À encaisser', value: <CountUp value={collectable.length} /> },
+          {
+            label: 'À encaisser',
+            value: <CountUp value={collectable.length} />,
+            onClick: () => document.getElementById('a-faire')?.scrollIntoView({ behavior: 'smooth' }),
+          },
         ]}
         actions={
           <button type="button" className="btn btn-hero" onClick={() => document.getElementById('a-faire')?.scrollIntoView({ behavior: 'smooth' })}>
@@ -158,7 +163,7 @@ export default function SecDashboard() {
                     }}
                   />
                   <span>
-                    <strong>{a.full_name}</strong> — {formatLevelShort(a.level_name)} — {formatMoney(amount)}
+                    <strong>{a.full_name}</strong> <StudentId id={a.student_id} levelName={a.level_name} /> — {formatLevelShort(a.level_name)} — {formatMoney(amount)}
                     {a.alertStatus === 'late' && ' — à réclamer'}
                     {a.payment_status === 'partiel' && ' — partiel'}
                   </span>

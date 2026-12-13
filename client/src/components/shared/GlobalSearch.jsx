@@ -93,7 +93,10 @@ export default function GlobalSearch({ basePath }) {
                       className="search-item"
                       onClick={() => pick(g.kind, item)}
                     >
-                      <strong>{item.full_name || item.receipt_number || item.name}</strong>
+                      <strong>
+                        {item.full_name || item.receipt_number || item.name}
+                        {item.code && <span className="student-id">{item.code}</span>}
+                      </strong>
                       <span>
                         {item.level_name || item.phone || item.student_name || item.cycle || ''}
                       </span>

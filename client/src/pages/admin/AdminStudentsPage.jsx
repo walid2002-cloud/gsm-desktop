@@ -22,6 +22,9 @@ import AddStudentWithEnrollmentModal from '../../components/shared/AddStudentWit
 import PaymentModal from '../../components/shared/PaymentModal';
 import RegistrationFeeCheckbox from '../../components/shared/RegistrationFeeCheckbox';
 import { detectFormulaFromSubscription } from '../../logic/formulas';
+import StudentId from '../../components/ui/StudentId';
+import ProgressRing from '../../components/ui/ProgressRing';
+import { AlertTriangle } from 'lucide-react';
 
 function monthTitle(ym) {
   const [y, m] = String(ym || '').split('-');
@@ -550,7 +553,7 @@ export default function AdminStudentsPage() {
             {searchResults.length === 0 && <div className="search-empty">Aucun élève trouvé</div>}
             {searchResults.map((s) => (
               <button key={s.id} type="button" className="search-item" onClick={() => openDetail(s.id, 'search')}>
-                <strong>{s.full_name}</strong>
+                <strong>{s.full_name} <StudentId id={s.id} levelName={s.level_name} /></strong>
                 <span>{s.level_name}{s.student_phone ? ` · ${s.student_phone}` : ''}</span>
               </button>
             ))}
@@ -747,7 +750,7 @@ export default function AdminStudentsPage() {
                 <tbody>
                   {filteredCombinedStudents.map((s) => (
                     <tr key={s.id}>
-                      <td>{s.full_name}</td>
+                      <td>{s.full_name} <StudentId id={s.id} levelName={s.level_name} /></td>
                       <td>
                         <span className={`badge ${s._formulaCode === 'pack_primaire_communication' ? 'ok' : 'neutral'}`}>
                           {s._formulaLabel}
@@ -859,61 +862,74 @@ export default function AdminStudentsPage() {
 
       {view === 'class' && levelData && (
         <>
-          <div className="hub-section-header">
-            <h3>{levelData.level.name}</h3>
-            <div className="hub-class-summary">
-              <span><strong>{levelData.summary?.total ?? 0}</strong> élève{(levelData.summary?.total ?? 0) !== 1 ? 's' : ''}</span>
-              <span><strong>{levelData.summary?.paid ?? 0}</strong> à jour</span>
-              <span className="text-danger">
-                <strong>{(levelData.summary?.late ?? 0) + (levelData.summary?.watch ?? 0)}</strong> à surveiller
-              </span>
-              {(levelData.summary?.no_subscription ?? 0) > 0 && (
-                <span className="muted"><strong>{levelData.summary.no_subscription}</strong> sans inscription</span>
-              )}
-            </div>
-            <div className="report-toolbar">
-              <input type="month" value={reportMonth} onChange={(e) => setReportMonth(e.target.value)} aria-label="Mois du rapport" />
-              <ReportActions apiPath={buildClassReportPath(selectedLevelId, reportMonth, 'month')} downloadLabel="PDF de la classe" />
-            </div>
-            {(levelData.subjects?.length > 0 || levelData.teachers_count > 0) && (
-              <p className="muted hub-class-meta">
-                {levelData.subjects?.length > 0 && `Matières : ${levelData.subjects.join(', ')}`}
-                {levelData.teachers_count > 0 && ` · ${levelData.teachers_count} professeur${levelData.teachers_count !== 1 ? 's' : ''}`}
-              </p>
-            )}
-          </div>
+          {(() => {
+            const total = levelData.summary?.total ?? 0;
+            const paid = levelData.summary?.paid ?? 0;
+            const watch = (levelData.summary?.late ?? 0) + (levelData.summary?.watch ?? 0);
+            const pct = total > 0 ? (paid / total) * 100 : 0;
+            return (
+              <>
+                <div className="card class-hero">
+                  <div className="class-hero-main">
+                    <span className="class-hero-kicker">Classe</span>
+                    <h2>{levelData.level.name}</h2>
+                    <div className="prof-card-chips">
+                      <span className="chip-stat">
+                        {total} élève{total !== 1 ? 's' : ''}
+                      </span>
+                      <span className="chip-stat ok">{paid} à jour</span>
+                      {watch > 0 && (
+                        <button type="button" className="chip-stat bad allow-readonly" onClick={() => setPayFilter('late')}>
+                          {watch} à surveiller
+                        </button>
+                      )}
+                      {(levelData.summary?.no_subscription ?? 0) > 0 && (
+                        <span className="chip-stat">{levelData.summary.no_subscription} sans inscription</span>
+                      )}
+                    </div>
+                    {(levelData.subjects?.length > 0 || levelData.teachers_count > 0) && (
+                      <p className="muted hub-class-meta">
+                        {levelData.subjects?.length > 0 && `Matières : ${levelData.subjects.join(', ')}`}
+                        {levelData.teachers_count > 0 &&
+                          ` · ${levelData.teachers_count} professeur${levelData.teachers_count !== 1 ? 's' : ''}`}
+                      </p>
+                    )}
+                  </div>
+                  <div className="class-hero-side">
+                    <ProgressRing pct={pct} size={78} stroke={8} color={pct >= 80 ? '#15803d' : pct >= 50 ? '#d97706' : '#dc2626'} label="Élèves à jour" />
+                    <div className="report-toolbar">
+                      <input type="month" value={reportMonth} onChange={(e) => setReportMonth(e.target.value)} aria-label="Mois du rapport" />
+                      <ReportActions apiPath={buildClassReportPath(selectedLevelId, reportMonth, 'month')} downloadLabel="PDF de la classe" />
+                    </div>
+                  </div>
+                </div>
 
-          {((levelData.summary?.late ?? 0) + (levelData.summary?.watch ?? 0)) > 0 && (
-            <div
-              className="card"
-              style={{
-                marginBottom: 12,
-                padding: '10px 14px',
-                borderColor: '#dc2626',
-                background: '#fef2f2',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: 10,
-                flexWrap: 'wrap',
-              }}
-            >
-              <strong style={{ color: '#b91c1c' }}>
-                ⚠ {(levelData.summary?.late ?? 0) + (levelData.summary?.watch ?? 0)} élève{((levelData.summary?.late ?? 0) + (levelData.summary?.watch ?? 0)) > 1 ? 's' : ''} n’{((levelData.summary?.late ?? 0) + (levelData.summary?.watch ?? 0)) > 1 ? 'ont' : 'a'} pas encore payé.
-              </strong>
-              {payFilter !== 'late' && (
-                <button type="button" className="btn btn-sm secondary" onClick={() => setPayFilter('late')}>
-                  Voir les non payés
-                </button>
-              )}
-            </div>
-          )}
+                {watch > 0 && payFilter !== 'late' && (
+                  <div className="alert-strip">
+                    <AlertTriangle size={18} />
+                    <strong>
+                      {watch} élève{watch > 1 ? 's' : ''} n’{watch > 1 ? 'ont' : 'a'} pas encore payé.
+                    </strong>
+                    <button type="button" className="btn btn-sm secondary allow-readonly" onClick={() => setPayFilter('late')}>
+                      Voir les non payés
+                    </button>
+                  </div>
+                )}
 
-          <div className="filters-bar card">
-            <button type="button" className={`btn btn-sm allow-readonly ${!payFilter ? '' : 'secondary'}`} onClick={() => setPayFilter('')}>Tous</button>
-            <button type="button" className={`btn btn-sm allow-readonly ${payFilter === 'paye' ? '' : 'secondary'}`} onClick={() => setPayFilter('paye')}>Payés</button>
-            <button type="button" className={`btn btn-sm allow-readonly ${payFilter === 'late' ? '' : 'secondary'}`} onClick={() => setPayFilter('late')}>En retard</button>
-          </div>
+                <div className="tab-bar">
+                  <button type="button" className={`tab-btn allow-readonly ${!payFilter ? 'active' : ''}`} onClick={() => setPayFilter('')}>
+                    Tous ({total})
+                  </button>
+                  <button type="button" className={`tab-btn allow-readonly ${payFilter === 'paye' ? 'active' : ''}`} onClick={() => setPayFilter('paye')}>
+                    Payés ({paid})
+                  </button>
+                  <button type="button" className={`tab-btn allow-readonly ${payFilter === 'late' ? 'active' : ''}`} onClick={() => setPayFilter('late')}>
+                    En retard ({watch})
+                  </button>
+                </div>
+              </>
+            );
+          })()}
 
           <div className="card table-card" ref={listScrollRef} style={{ maxHeight: '60vh', overflow: 'auto' }}>
             <table className="table table-simple">
@@ -936,7 +952,7 @@ export default function AdminStudentsPage() {
                 )}
                 {filteredStudents.map((s) => (
                   <tr key={s.id}>
-                    <td>{s.full_name}</td>
+                    <td>{s.full_name} <StudentId id={s.id} levelName={levelData?.level?.name} /></td>
                     {readOnly && (
                       <td>
                         {!s.active_subscription_id ? (
@@ -1011,7 +1027,7 @@ export default function AdminStudentsPage() {
                               setEditOpen(true);
                             }}
                           >
-                            Modifier l’élève
+                            Modifier
                           </button>
                         )}
                         {!readOnly && deleteStudentButton(s)}

@@ -71,9 +71,13 @@ export default function AdmDashboard() {
       <DashboardHero
         subtitle={t('dash.title')}
         highlights={[
-          { label: t('dash.monthCollect'), value: d ? <CountUp value={d.monthCollected} format={formatMoney} /> : '…' },
-          { label: t('dash.activeStudents'), value: d ? <CountUp value={d.activeStudents} /> : '…' },
-          { label: t('dash.lateStudents'), value: d ? <CountUp value={d.lateCount} /> : '…' },
+          {
+            label: t('dash.monthCollect'),
+            value: d ? <CountUp value={d.monthCollected} format={formatMoney} /> : '…',
+            onClick: () => nav('/adm/finances?tab=encaissements'),
+          },
+          { label: t('dash.activeStudents'), value: d ? <CountUp value={d.activeStudents} /> : '…', onClick: () => nav('/adm/eleves') },
+          { label: t('dash.lateStudents'), value: d ? <CountUp value={d.lateCount} /> : '…', onClick: () => nav('/adm/eleves-en-retard') },
         ]}
         actions={
           <>

@@ -1,3 +1,4 @@
+import { reportHeaderHtml, reportStyles } from './reportHtml.js';
 /**
  * Moteur de l'onglet « Profs » — accessible à la Secrétaire, la Direction et l'Associé.
  *
@@ -333,17 +334,9 @@ export function buildProfsUnpaidPdfHtml({ teacherName, month, unpaid = [], hideM
 
   return `<!doctype html><html lang="fr"><head><meta charset="utf-8">
 <title>Non payés — ${esc(teacherName)} (${esc(mLabel)})</title>
-<style>
-  body{font-family:system-ui,-apple-system,sans-serif;color:#1d1530;margin:24px;font-size:13px}
-  h1{color:#5b2f9a;margin:0 0 4px;font-size:20px}
-  p.sub{color:#625a75;margin:0 0 16px}
-  table{width:100%;border-collapse:collapse}
-  th,td{border:1px solid #e6dff3;padding:7px 9px;text-align:left;vertical-align:top}
-  th{background:#f7f3fd;color:#3f1a7a;font-size:12px}
-</style></head><body>
-<h1>GSM Mohammedia — Non payés · ${esc(teacherName)}</h1>
-<p class="sub">${esc(mLabel)} · ${unpaid.length} élève${unpaid.length > 1 ? 's' : ''}</p>
-<table><thead><tr>
+<style>${reportStyles(true)}</style></head><body>
+${reportHeaderHtml(`Non payés · ${teacherName}`, `GSM Mohammedia — ${mLabel} · ${unpaid.length} élève${unpaid.length > 1 ? 's' : ''}`)}
+<table class="report-table"><thead><tr>
   <th>Niveau</th><th>Élève</th><th>Matières (${esc(teacherName)})</th><th>Autres matières</th><th>Mois précédent</th><th>Téléphone</th>
   ${!hideMoney ? '<th style="text-align:right">Reste</th>' : ''}
 </tr></thead><tbody>${rows || `<tr><td colspan="${hideMoney ? 6 : 7}">Aucun élève non payé.</td></tr>`}</tbody></table>

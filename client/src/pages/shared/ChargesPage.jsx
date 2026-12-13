@@ -1,3 +1,5 @@
+import { Plus, Receipt, Wallet } from 'lucide-react';
+import StatCard from '../../components/ui/StatCard';
 import React, { useCallback, useEffect, useState } from 'react';
 import { api } from '../../api/client';
 import MonthPicker from '../../components/shared/MonthPicker';
@@ -114,64 +116,89 @@ export default function ChargesPage({ embedded }) {
 
       {err && <LoadError message={err} onRetry={() => load().catch((e) => setErr(e.message))} />}
 
-      <div className="grid cols-3 kpi-row">
-        <div className="card stat">
-          <div className="label">Total du mois</div>
-          <div className="value">{formatMoney(data?.total)}</div>
-        </div>
-        <div className="card stat">
-          <div className="label">Nombre de charges</div>
-          <div className="value">{data?.count ?? 0}</div>
-        </div>
-      </div>
-
-      <form className="card" onSubmit={save} style={{ marginBottom: 16 }}>
-        <h3 style={{ marginTop: 0 }}>{editingId ? 'Modifier la charge' : 'Nouvelle charge'}</h3>
-        <div className="grid cols-3">
+      <div className="charges-layout">
+        <form className="card charges-form" onSubmit={save}>
+          <h3>
+            <span className="stat-icon tone-violet" aria-hidden="true">
+              <Plus size={18} />
+            </span>
+            {editingId ? 'Modifier la charge' : 'Nouvelle charge'}
+          </h3>
+          <div className="charges-quick">
+            {['Loyer', 'Électricité', 'Eau', 'Internet', 'Fournitures', 'Ménage'].map((n) => (
+              <button
+                key={n}
+                type="button"
+                className={`chip-stat${form.name === n ? ' ok' : ''}`}
+                onClick={() => setField('name', n)}
+              >
+                {n}
+              </button>
+            ))}
+          </div>
           <div className="field">
-            <label>Nom</label>
+            <label htmlFor="charge-name">Nom</label>
             <input
+              id="charge-name"
               value={form.name}
               onChange={(e) => setField('name', e.target.value)}
               placeholder="Ex. Loyer, électricité, cahiers…"
               required
             />
           </div>
-          <div className="field">
-            <label>Prix (DH)</label>
-            <input
-              type="number"
-              min="0.01"
-              step="0.01"
-              value={form.amount}
-              onChange={(e) => setField('amount', e.target.value)}
-              required
-            />
+          <div className="grid cols-2" style={{ gap: 12 }}>
+            <div className="field">
+              <label htmlFor="charge-amount">Prix (DH)</label>
+              <input
+                id="charge-amount"
+                type="number"
+                min="0.01"
+                step="0.01"
+                value={form.amount}
+                onChange={(e) => setField('amount', e.target.value)}
+                required
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="charge-date">Date</label>
+              <input
+                id="charge-date"
+                type="date"
+                value={form.charge_date}
+                onChange={(e) => setField('charge_date', e.target.value)}
+                required
+              />
+            </div>
           </div>
           <div className="field">
-            <label>Date</label>
-            <input type="date" value={form.charge_date} onChange={(e) => setField('charge_date', e.target.value)} required />
+            <label htmlFor="charge-notes">Note (optionnel)</label>
+            <input id="charge-notes" value={form.notes} onChange={(e) => setField('notes', e.target.value)} placeholder="Précision" />
           </div>
-        </div>
-        <div className="field">
-          <label>Note (optionnel)</label>
-          <input value={form.notes} onChange={(e) => setField('notes', e.target.value)} placeholder="Précision" />
-        </div>
-        <div className="action-group">
-          <button type="submit" className="btn" disabled={saving}>
-            {saving ? 'Enregistrement…' : editingId ? 'Enregistrer' : 'Ajouter'}
-          </button>
-          {editingId && (
-            <button type="button" className="btn secondary" onClick={cancelEdit}>
-              Annuler
+          <div className="action-group">
+            <button type="submit" className="btn btn-block" disabled={saving}>
+              {saving ? 'Enregistrement…' : editingId ? 'Enregistrer' : 'Ajouter la charge'}
             </button>
-          )}
-        </div>
-      </form>
+            {editingId && (
+              <button type="button" className="btn secondary" onClick={cancelEdit}>
+                Annuler
+              </button>
+            )}
+          </div>
+        </form>
+
+        <div className="charges-main">
+          <div className="grid cols-2 kpi-row">
+            <StatCard icon={Wallet} tone="amber" label="Total du mois" value={data?.total} format={formatMoney} loading={!data && !err} />
+            <StatCard icon={Receipt} tone="blue" label="Nombre de charges" value={data?.count ?? 0} loading={!data && !err} />
+          </div>
 
       <div className="card table-card">
         {rows.length === 0 ? (
-          <p className="muted empty-state">Aucune charge ce mois-ci.</p>
+          <div className="empty-state charges-empty">
+            <Receipt size={28} />
+            <strong>Aucune charge ce mois-ci</strong>
+            <span>Ajoutez le loyer, l’électricité ou les fournitures avec le formulaire.</span>
+          </div>
         ) : (
           <table className="table table-simple">
             <thead>
@@ -215,6 +242,8 @@ export default function ChargesPage({ embedded }) {
             </tbody>
           </table>
         )}
+      </div>
+        </div>
       </div>
     </div>
   );

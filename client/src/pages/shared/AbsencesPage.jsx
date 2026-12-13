@@ -1,3 +1,4 @@
+import { CheckCircle2 } from 'lucide-react';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '../../api/client';
 import { openWhatsApp } from '../../utils/whatsapp';
@@ -162,6 +163,12 @@ export default function AbsencesPage() {
         </div>
       )}
 
+      {highAbsenceStudents.length === 0 ? (
+        <div className="alert-strip ok">
+          <CheckCircle2 size={18} />
+          <strong>Aucun élève n’a atteint 3 absences ce mois-ci dans cette classe.</strong>
+        </div>
+      ) : (
       <div
         className="card"
         style={{
@@ -233,35 +240,38 @@ export default function AbsencesPage() {
         )}
       </div>
 
-      <div className="card" style={{ padding: 14, marginBottom: 14 }}>
-        <div className="filters-bar" style={{ marginBottom: 10 }}>
-          {levels.map((l) => (
-            <button
-              key={l.id}
-              type="button"
-              className={`btn btn-sm ${Number(levelId) === Number(l.id) ? '' : 'secondary'}`}
-              onClick={() => setLevelId(l.id)}
-            >
-              {l.name}
-            </button>
-          ))}
+      )}
+
+      <div className="card absences-filters">
+        <div className="absences-filters-row">
+          <div className="field" style={{ margin: 0 }}>
+            <label htmlFor="abs-level">Classe</label>
+            <select id="abs-level" value={levelId || ''} onChange={(e) => setLevelId(Number(e.target.value))}>
+              {levels.map((l) => (
+                <option key={l.id} value={l.id}>
+                  {l.name}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="field" style={{ margin: 0, flex: 1 }}>
+            <label htmlFor="abs-search">Élève</label>
+            <input
+              id="abs-search"
+              type="search"
+              className="hub-search"
+              placeholder="Rechercher un élève (nom ou prénom)…"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+          </div>
         </div>
-
-        <input
-          type="search"
-          className="hub-search"
-          placeholder="Rechercher un élève (nom ou prénom)…"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          style={{ marginBottom: 10 }}
-        />
-
-        <div className="filters-bar">
+        <div className="tab-bar" style={{ margin: '14px 0 0' }}>
           {subjects.map((s) => (
             <button
               key={s.id}
               type="button"
-              className={`btn btn-sm ${Number(subjectId) === Number(s.id) ? '' : 'secondary'}`}
+              className={`tab-btn ${Number(subjectId) === Number(s.id) ? 'active' : ''}`}
               onClick={() => setSubjectId(s.id)}
             >
               {s.name}
@@ -293,11 +303,16 @@ export default function AbsencesPage() {
                 <tr key={st.id} style={isAbs ? { background: 'rgba(220, 38, 38, 0.08)' } : undefined}>
                   <td><strong>{st.full_name}</strong></td>
                   <td>
-                    <input
-                      type="checkbox"
-                      checked={isAbs}
-                      onChange={(e) => toggleAbsent(st.id, e.target.checked)}
-                    />
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={isAbs}
+                      className={`presence-toggle ${isAbs ? 'is-absent' : ''}`}
+                      onClick={() => toggleAbsent(st.id, !isAbs)}
+                    >
+                      <span className="presence-dot" />
+                      {isAbs ? 'Absent' : 'Présent'}
+                    </button>
                   </td>
                   <td>
                     <span style={{ fontWeight: 700, color: count >= 3 ? '#dc2626' : undefined }}>

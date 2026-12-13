@@ -1,3 +1,5 @@
+import DonutChart from '../../components/ui/DonutChart';
+import RevenueByLevel from '../../components/ui/RevenueByLevel';
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../../api/client';
@@ -5,6 +7,7 @@ import ReportActions from '../../components/shared/ReportActions';
 import { buildClassReportPath } from '../../utils/reportPdf';
 import { usePaymentRefresh } from '../../context/DataRefreshContext';
 import { formatMoney, formatMoneyExact } from '../../utils/format';
+import { formatMonthLabel } from '../../utils/month';
 import ClassPaymentTables from '../../components/shared/ClassPaymentTables';
 import DeleteStudentButton from '../../components/shared/DeleteStudentButton';
 import { levelsGroupedForSelect } from '../../utils/cycles';
@@ -17,10 +20,16 @@ export default function AdmClassAnalytics() {
   const [data, setData] = useState(null);
   const [selectedSubject, setSelectedSubject] = useState(null);
   const [err, setErr] = useState(null);
+  const [overview, setOverview] = useState(null);
 
   useEffect(() => {
     api('/levels').then((d) => setLevels(d.levels || [])).catch(() => {});
   }, []);
+
+  useEffect(() => {
+    if (levelId) return;
+    api(`/class-analytics/monthly-overview?month=${month}`).then(setOverview).catch(() => setOverview(null));
+  }, [levelId, month]);
 
   useEffect(() => {
     if (!levelId) return;
@@ -108,22 +117,57 @@ export default function AdmClassAnalytics() {
         </div>
       )}
 
+      {!levelId && <RevenueByLevel overview={overview} month={month} onOpen={(id) => setLevelId(String(id))} />}
+
       {s && (
         <>
-          <div className="card level-header" style={{ marginBottom: 16 }}>
-            <h3 style={{ margin: '0 0 12px' }}>{data.level.name}</h3>
-            <div className="grid cols-4">
-              <div className="card stat"><div className="label">Total élèves</div><div className="value">{s.total_students}</div></div>
-              <div className="card stat"><div className="label">Ont payé</div><div className="value">{s.paid_students}</div></div>
-              <div className="card stat"><div className="label">Pas encore payé</div><div className="value">{s.unpaid_current ?? s.unpaid_students}</div></div>
-              <div className="card stat"><div className="label">Retard &gt; 1 mois</div><div className="value">{s.overdue_over_month ?? s.late_students}</div></div>
-              <div className="card stat"><div className="label">Taux encaissement</div><div className="value">{Math.round(Number(s.collection_rate) || 0)} %</div></div>
-              <div className="card stat"><div className="label">Encaissé</div><div className="value">{formatMoney(s.collected_total)}</div></div>
-              <div className="card stat"><div className="label">Part profs</div><div className="value">{formatMoneyExact(s.teacher_share_total)}</div></div>
-              <div className="card stat"><div className="label">Part GSM</div><div className="value">{formatMoneyExact(s.school_share_total)}</div></div>
-              <div className="card stat"><div className="label">À encaisser</div><div className="value">{formatMoney(s.remaining_total)}</div></div>
-            </div>
+          <div className="class-donuts">
+            <DonutChart
+              title={`Argent du mois · ${data.level.name}`}
+              aside={`Taux d’encaissement ${Math.round(Number(s.collection_rate) || 0)} %`}
+              centerLabel="Encaissé"
+              centerValue={formatMoney(s.collected_total).replace(' DH', '')}
+              centerUnit="DH"
+              format={formatMoneyExact}
+              segments={[
+                { label: 'Part profs', value: s.teacher_share_total, color: '#5150ef', sub: 'Revient aux professeurs' },
+                { label: 'Part GSM', value: s.school_share_total, color: '#4aa37c', sub: 'Revient au centre' },
+                { label: 'À encaisser', value: s.remaining_total, color: '#e1a540', sub: 'Reste à récupérer ce mois' },
+              ]}
+              footer={`Attendu ce mois : ${formatMoney(Number(s.collected_total || 0) + Number(s.remaining_total || 0))}`}
+            />
+            <DonutChart
+              title="Élèves"
+              size={180}
+              thickness={26}
+              aside={`${s.total_students} élèves dans la classe`}
+              centerLabel="Ont payé"
+              centerValue={`${s.paid_students}/${s.total_students}`}
+              centerUnit="élèves"
+              segments={[
+                { label: 'Ont payé', value: s.paid_students, color: '#4aa37c', sub: 'À jour ce mois' },
+                { label: 'Pas encore payé', value: Math.max(0, Number(s.unpaid_current ?? s.unpaid_students) || 0), color: '#e1a540', sub: 'Échéance du mois' },
+                { label: 'Retard > 1 mois', value: s.overdue_over_month ?? s.late_students, color: '#e8506f', sub: 'À relancer en priorité' },
+              ]}
+            />
           </div>
+          {(data.subjects || []).length > 0 && (
+            <DonutChart
+              title="Encaissé par matière"
+              aside={formatMonthLabel(month)}
+              centerLabel="Matières"
+              centerValue={String((data.subjects || []).length)}
+              format={formatMoneyExact}
+              size={200}
+              segments={(data.subjects || []).map((sub) => ({
+                label: sub.subject_name,
+                value: sub.collected_amount,
+                sub: `${sub.teacher_name || '—'} · ${sub.paid_count}/${sub.enrolled_count} payés · dû au prof ${formatMoneyExact(sub.teacher_due ?? sub.teacher_share)}`,
+              }))}
+              onSelect={(seg, i) => setSelectedSubject(data.subjects[i])}
+              footer="Cliquez sur une matière pour voir le détail des élèves."
+            />
+          )}
 
           <ClassPaymentTables
             paid={data.payment_lists?.paid || []}
@@ -134,36 +178,6 @@ export default function AdmClassAnalytics() {
             renderOverdueActions={deleteStudentButton}
           />
 
-          <div className="grid cols-2">
-            {(data.subjects || []).map((sub) => (
-              <div key={sub.subject_id} className="card subject-card clickable" onClick={() => setSelectedSubject(sub)}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'start' }}>
-                  <div>
-                    <h4 style={{ margin: '0 0 4px' }}>{sub.subject_name}</h4>
-                    <p className="muted" style={{ margin: 0 }}>
-                      Prof : {sub.teacher_name} ·{' '}
-                      {sub.needs_rate ? (
-                        <span className="badge warning">{sub.remuneration_label}</span>
-                      ) : (
-                        sub.remuneration_label || '—'
-                      )}
-                    </p>
-                  </div>
-                  <span className="badge">{Math.round(Number(sub.collection_rate) || 0)}%</span>
-                </div>
-                <div className="progress-bar" style={{ margin: '12px 0' }}>
-                  <div className="progress-fill" style={{ width: `${Math.min(100, Math.round(Number(sub.collection_rate) || 0))}%` }} />
-                </div>
-                <div className="grid cols-2" style={{ fontSize: 14 }}>
-                  <div>{sub.enrolled_count} inscrits · {sub.paid_count} payés ce mois</div>
-                  <div style={{ textAlign: 'right' }}>{formatMoneyExact(sub.collected_amount)} / {formatMoneyExact(sub.expected_amount)}</div>
-                </div>
-                <div className="muted" style={{ fontSize: 13, marginTop: 8 }}>
-                  Dû au prof : <strong>{formatMoneyExact(sub.teacher_due ?? sub.teacher_share)}</strong> · Part GSM : {formatMoneyExact(sub.school_share)}
-                </div>
-              </div>
-            ))}
-          </div>
         </>
       )}
 

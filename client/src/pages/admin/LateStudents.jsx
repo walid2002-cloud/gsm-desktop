@@ -9,6 +9,7 @@ import { formatDateFr, latePaymentReminderMessage, openWhatsApp, openWhatsAppUrl
 import { formatMoney } from '../../utils/format';
 import LoadError from '../../components/shared/LoadError';
 import { useI18n } from '../../i18n/LanguageContext';
+import StudentId from '../../components/ui/StudentId';
 
 const PAY_FILTERS = [
   { id: 'all', labelKey: 'late.all' },
@@ -180,7 +181,7 @@ export default function LateStudents() {
             {filtered.map((row) => (
               <tr key={row.subscription_id}>
                 <td>
-                  <strong>{row.full_name}</strong>
+                  <strong>{row.full_name}</strong> <StudentId id={row.student_id} levelName={row.level_name} />
                   <div className="muted">{formatDateFr(row.due_date)}</div>
                 </td>
                 <td>{row.level_name}</td>

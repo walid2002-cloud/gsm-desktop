@@ -17,135 +17,262 @@ export function reportStyles(landscape = false) {
   return `
     @page {
       size: A4 ${landscape ? 'landscape' : 'portrait'};
-      margin: 14mm 12mm 16mm;
+      margin: 12mm 11mm 16mm;
     }
     * { box-sizing: border-box; }
     body {
-      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
-      color: #1a1a1a;
-      font-size: 11px;
+      font-family: "Plus Jakarta Sans", "Segoe UI", system-ui, -apple-system, sans-serif;
+      color: #1c1527;
+      font-size: 10.5px;
       line-height: 1.45;
       margin: 0;
       -webkit-print-color-adjust: exact;
       print-color-adjust: exact;
     }
     .report-header {
+      position: relative;
       display: flex;
       align-items: center;
-      gap: 16px;
-      border-bottom: 2px solid #6224a2;
-      padding-bottom: 12px;
-      margin-bottom: 18px;
+      gap: 14px;
+      padding: 16px 18px;
+      margin-bottom: 12px;
+      border-radius: 14px;
+      color: #fff;
+      background: linear-gradient(125deg, #2a0f52 0%, #4c1c82 45%, #7c3aed 100%);
+      overflow: hidden;
     }
-    .report-logo {
-      width: 56px;
-      height: 56px;
+    .report-header::after {
+      content: '';
+      position: absolute;
+      right: -40px;
+      top: -60px;
+      width: 200px;
+      height: 200px;
+      border-radius: 50%;
+      background: radial-gradient(circle, rgba(196, 167, 255, 0.55), transparent 70%);
+    }
+    .report-logo, .report-logo-badge {
+      width: 46px;
+      height: 46px;
       object-fit: contain;
       flex-shrink: 0;
+      border-radius: 12px;
+      background: rgba(255, 255, 255, 0.15);
+      padding: 4px;
     }
+    .report-logo-badge {
+      display: grid;
+      place-items: center;
+      font-weight: 800;
+      font-size: 13px;
+      letter-spacing: 0.04em;
+    }
+    .report-title-block { position: relative; z-index: 1; }
     .report-title-block h1 {
       margin: 0;
-      font-size: 20px;
-      color: #6224a2;
-      letter-spacing: 0.02em;
+      font-size: 18px;
+      font-weight: 800;
+      color: #fff;
+      letter-spacing: -0.01em;
     }
     .report-title-block .subtitle {
-      margin: 4px 0 0;
-      color: #555;
-      font-size: 12px;
+      margin: 3px 0 0;
+      color: rgba(255, 255, 255, 0.82);
+      font-size: 11.5px;
+      font-weight: 600;
     }
     .meta-row {
       display: flex;
       flex-wrap: wrap;
-      gap: 16px 24px;
-      margin-bottom: 16px;
-      color: #444;
-      font-size: 10.5px;
+      gap: 6px;
+      margin-bottom: 14px;
+      font-size: 9.5px;
+    }
+    .meta-row span {
+      padding: 3px 9px;
+      border-radius: 999px;
+      background: #f3eefb;
+      color: #4c1c82;
     }
     h2.section-title {
-      font-size: 13px;
-      color: #6224a2;
-      border-bottom: 1px solid #d0d7de;
-      padding-bottom: 4px;
-      margin: 20px 0 10px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12.5px;
+      font-weight: 800;
+      color: #1c1527;
+      margin: 18px 0 8px;
       page-break-after: avoid;
+    }
+    h2.section-title::before {
+      content: '';
+      width: 4px;
+      height: 14px;
+      border-radius: 4px;
+      background: #7c3aed;
     }
     .kpi-grid {
       display: grid;
-      grid-template-columns: repeat(4, 1fr);
+      grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
       gap: 8px;
       margin-bottom: 8px;
     }
     .kpi {
-      border: 1px solid #d0d7de;
-      border-radius: 6px;
-      padding: 8px 10px;
-      background: #f8fafc;
+      position: relative;
+      border: 1px solid #ebe8f1;
+      border-radius: 10px;
+      padding: 9px 11px 9px 14px;
+      background: #fbfafd;
+      overflow: hidden;
     }
-    .kpi .label { color: #666; font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.04em; }
-    .kpi .value { font-size: 16px; font-weight: 700; color: #6224a2; margin-top: 2px; }
+    .kpi::before {
+      content: '';
+      position: absolute;
+      left: 0;
+      top: 0;
+      bottom: 0;
+      width: 4px;
+      background: #7c3aed;
+    }
+    .kpi:nth-child(2)::before { background: #16a34a; }
+    .kpi:nth-child(3)::before { background: #e1a540; }
+    .kpi:nth-child(4)::before { background: #e8506f; }
+    .kpi:nth-child(5)::before { background: #2563eb; }
+    .kpi .label { color: #726b85; font-size: 8.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; }
+    .kpi .value { font-size: 15px; font-weight: 800; color: #1c1527; margin-top: 2px; }
     table.report-table {
       width: 100%;
-      border-collapse: collapse;
+      border-collapse: separate;
+      border-spacing: 0;
       margin-bottom: 12px;
-      font-size: 10px;
+      font-size: 9.5px;
+      border: 1px solid #ebe8f1;
+      border-radius: 10px;
+      overflow: hidden;
     }
     table.report-table th {
-      background: #6224a2;
-      color: #fff;
-      font-weight: 600;
+      background: #f3eefb;
+      color: #4c1c82;
+      font-weight: 700;
+      font-size: 8.5px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
       text-align: left;
       padding: 6px 8px;
     }
     table.report-table td {
-      border-bottom: 1px solid #e5e7eb;
+      border-top: 1px solid #f1eef5;
       padding: 5px 8px;
       vertical-align: top;
     }
-    table.report-table tr:nth-child(even) td { background: #f9fafb; }
-    .status-paid { color: #15803d; font-weight: 600; }
-    .status-late { color: #b91c1c; font-weight: 600; }
-    .status-partial { color: #b45309; font-weight: 600; }
-    .status-unpaid { color: #92400e; font-weight: 600; }
-    .assignment-block {
-      margin-bottom: 16px;
-      page-break-inside: avoid;
-    }
-    .assignment-block h3 {
-      margin: 0 0 6px;
-      font-size: 11.5px;
-      color: #334155;
-    }
+    table.report-table tr:nth-child(even) td { background: #fbfafd; }
+    table.report-table tr { page-break-inside: avoid; }
+    .status-paid { color: #0b7a45; font-weight: 700; }
+    .status-late { color: #b42318; font-weight: 700; }
+    .status-partial { color: #a35204; font-weight: 700; }
+    .status-unpaid { color: #92400e; font-weight: 700; }
+    .assignment-block { margin-bottom: 14px; page-break-inside: avoid; }
+    .assignment-block h3 { margin: 0 0 6px; font-size: 11px; color: #3d3550; }
     .totals-box {
-      margin-top: 20px;
-      border: 2px solid #6224a2;
-      border-radius: 8px;
+      margin-top: 18px;
+      border-radius: 12px;
       padding: 12px 16px;
-      background: #f0f4f8;
+      background: linear-gradient(125deg, #f6f0ff, #fbfafd);
+      border: 1px solid #dccbf3;
       page-break-inside: avoid;
     }
-    .totals-box h3 { margin: 0 0 8px; color: #6224a2; font-size: 13px; }
-    .totals-grid {
-      display: grid;
-      grid-template-columns: repeat(3, 1fr);
-      gap: 8px 16px;
+    .totals-box h3 { margin: 0 0 8px; color: #4c1c82; font-size: 12.5px; }
+    .totals-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px 16px; }
+    .totals-grid .item strong { display: block; font-size: 14px; color: #1c1527; }
+    .chart-block {
+      display: flex;
+      align-items: center;
+      gap: 18px;
+      padding: 10px 14px;
+      margin: 4px 0 10px;
+      border: 1px solid #ebe8f1;
+      border-radius: 12px;
+      page-break-inside: avoid;
     }
-    .totals-grid .item strong { display: block; font-size: 14px; color: #6224a2; }
+    .chart-legend { flex: 1; width: 100%; border-collapse: collapse; font-size: 10px; }
+    .chart-legend td { padding: 4px 6px; border-bottom: 1px solid #f1eef5; }
+    .chart-legend td.num { text-align: right; font-weight: 700; white-space: nowrap; }
+    .chart-legend td.pct { text-align: right; color: #726b85; width: 44px; }
+    .swatch { display: inline-block; width: 9px; height: 9px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+    .bar { height: 6px; border-radius: 6px; background: #efedf4; overflow: hidden; min-width: 80px; }
+    .bar > i { display: block; height: 100%; border-radius: 6px; background: linear-gradient(90deg, #7c3aed, #a78bfa); }
     .report-footer {
       position: fixed;
       bottom: 0;
       left: 0;
       right: 0;
-      font-size: 9px;
-      color: #888;
+      font-size: 8.5px;
+      color: #8a83a0;
       display: flex;
       justify-content: space-between;
-      padding: 0 12mm;
+      padding: 6px 11mm 0;
+      border-top: 1px solid #ebe8f1;
     }
     @media print {
       .report-footer { position: fixed; }
     }
   `;
+}
+
+export const CHART_COLORS = ['#e8506f', '#5150ef', '#e1a540', '#4aa37c', '#9b5de5', '#22a6c4', '#f07a3a', '#64748b'];
+
+/** Anneau SVG imprimable : segments [{ label, value, color? }]. */
+export function svgDonut(segments, { size = 120, thickness = 20, centerTop = '', centerBottom = '' } = {}) {
+  const items = (segments || []).map((s, i) => ({
+    ...s,
+    value: Math.max(0, Number(s.value) || 0),
+    color: s.color || CHART_COLORS[i % CHART_COLORS.length],
+  }));
+  const total = items.reduce((a, s) => a + s.value, 0);
+  const r = (size - thickness) / 2;
+  const c = 2 * Math.PI * r;
+  const half = size / 2;
+  let offset = 0;
+  const arcs = total
+    ? items
+        .map((s) => {
+          const len = (s.value / total) * c;
+          const el = `<circle cx="${half}" cy="${half}" r="${r}" fill="none" stroke="${s.color}" stroke-width="${thickness}" stroke-dasharray="${Math.max(0, len - 1.5)} ${c}" stroke-dashoffset="${-offset}" transform="rotate(-90 ${half} ${half})" />`;
+          offset += len;
+          return el;
+        })
+        .join('')
+    : '';
+  return `<svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" xmlns="http://www.w3.org/2000/svg">
+    <circle cx="${half}" cy="${half}" r="${r}" fill="none" stroke="#efedf4" stroke-width="${thickness}" />
+    ${arcs}
+    <text x="${half}" y="${half - 2}" text-anchor="middle" font-size="15" font-weight="800" fill="#1c1527" font-family="system-ui, sans-serif">${esc(centerTop)}</text>
+    <text x="${half}" y="${half + 13}" text-anchor="middle" font-size="8.5" fill="#726b85" font-family="system-ui, sans-serif">${esc(centerBottom)}</text>
+  </svg>`;
+}
+
+/** Bloc graphique + légende détaillée (valeur et %). */
+export function chartBlock(segments, { format = (n) => String(n), centerTop = '', centerBottom = '' } = {}) {
+  const items = (segments || []).map((s, i) => ({ ...s, color: s.color || CHART_COLORS[i % CHART_COLORS.length] }));
+  const total = items.reduce((a, s) => a + Math.max(0, Number(s.value) || 0), 0);
+  const rows = items
+    .map((s) => {
+      const pct = total > 0 ? Math.round((Math.max(0, Number(s.value) || 0) / total) * 100) : 0;
+      return `<tr><td><span class="swatch" style="background:${s.color}"></span>${esc(s.label)}${s.sub ? ` <span style="color:#726b85">· ${esc(s.sub)}</span>` : ''}</td><td class="num">${esc(format(Number(s.value) || 0))}</td><td class="pct">${pct} %</td></tr>`;
+    })
+    .join('');
+  return `<div class="chart-block">${svgDonut(items, { centerTop, centerBottom })}<table class="chart-legend"><tbody>${rows}</tbody></table></div>`;
+}
+
+/** En-tête violet commun à tous les documents. */
+export function reportHeaderHtml(title, subtitle, logo) {
+  return `<header class="report-header">
+      ${logo ? `<img class="report-logo" src="${logo}" alt="GSM" />` : '<div class="report-logo-badge">GSM</div>'}
+      <div class="report-title-block">
+        <h1>${esc(title)}</h1>
+        ${subtitle ? `<p class="subtitle">${esc(subtitle)}</p>` : ''}
+      </div>
+    </header>`;
 }
 
 function emptyRow(cols, message) {
@@ -155,12 +282,10 @@ function emptyRow(cols, message) {
 function moneyDh(n, exact = false) {
   const x = Number(n);
   if (!Number.isFinite(x)) return '0 DH';
-  if (exact) {
-    const r = Math.round(x * 100) / 100;
-    const text = Number.isInteger(r) ? String(r) : r.toFixed(2).replace('.', ',');
-    return `${text} DH`;
-  }
-  return `${Math.round(x)} DH`;
+  const r = exact ? Math.round(x * 100) / 100 : Math.round(x);
+  const digits = exact && !Number.isInteger(r) ? 2 : 0;
+  const text = r.toLocaleString('fr-FR', { minimumFractionDigits: digits, maximumFractionDigits: digits }).replace(/[\u202f\u00a0]/g, ' ');
+  return `${text} DH`;
 }
 
 function subjectNamesCell(st) {
@@ -303,13 +428,7 @@ export function buildClassReportHtml(data) {
   const s = data.summary;
   const logo = data.logoDataUri || null;
   const body = `
-    <header class="report-header">
-      ${logo ? `<img class="report-logo" src="${logo}" alt="GSM" />` : ''}
-      <div class="report-title-block">
-        <h1>${esc(data.school_name)}</h1>
-        <p class="subtitle">Rapport de classe — ${esc(data.level.name)}</p>
-      </div>
-    </header>
+    ${reportHeaderHtml(data.school_name, `Rapport de classe — ${data.level.name}`, logo)}
     <div class="meta-row">
       <span><strong>Période :</strong> ${esc(data.period_label)}</span>
       <span><strong>Année scolaire :</strong> ${esc(data.school_year)}</span>
@@ -324,6 +443,22 @@ export function buildClassReportHtml(data) {
       <div class="kpi"><div class="label">Retard &gt; 1 mois</div><div class="value">${s?.overdue_over_month ?? s?.late_students ?? s?.late ?? 0}</div></div>
       <div class="kpi"><div class="label">À encaisser</div><div class="value">${moneyDh(s?.remaining_to_collect ?? s?.remaining_total)}</div></div>
     </div>
+    ${chartBlock(
+      [
+        { label: 'Ont payé', value: s?.paid_students ?? s?.paid ?? 0, color: '#4aa37c' },
+        {
+          label: 'Pas encore payé',
+          value: s?.unpaid_current ?? Math.max(0, (s?.unpaid_students || 0) - (s?.overdue_over_month || 0)),
+          color: '#e1a540',
+        },
+        { label: 'Retard > 1 mois', value: s?.overdue_over_month ?? s?.late_students ?? s?.late ?? 0, color: '#e8506f' },
+      ],
+      {
+        format: (n) => `${n} élève${n > 1 ? 's' : ''}`,
+        centerTop: String(s?.total_students ?? s?.total ?? 0),
+        centerBottom: 'élèves',
+      }
+    )}
 
     ${
       (data.subjects || []).length
@@ -377,13 +512,7 @@ export function buildTeacherReportHtml(data) {
     { total: 0, paid: 0, soon: 0, late: 0 }
   );
   const body = `
-    <header class="report-header">
-      ${logo ? `<img class="report-logo" src="${logo}" alt="GSM" />` : ''}
-      <div class="report-title-block">
-        <h1>${esc(data.teacher.full_name)}</h1>
-        <p class="subtitle">${esc(data.school_name)} — élèves de ce professeur</p>
-      </div>
-    </header>
+    ${reportHeaderHtml(data.teacher.full_name, `${data.school_name} — élèves de ce professeur`, logo)}
     <div class="meta-row">
       <span><strong>Période :</strong> ${esc(data.period_label)}</span>
       ${data.teacher.phone ? `<span><strong>Téléphone :</strong> ${esc(data.teacher.phone)}</span>` : ''}
@@ -418,13 +547,7 @@ export function buildCenterReportHtml(data) {
   const classes = data.classes || [];
   const s = data.summary || {};
   const body = `
-    <header class="report-header">
-      ${logo ? `<img class="report-logo" src="${logo}" alt="GSM" />` : ''}
-      <div class="report-title-block">
-        <h1>${esc(data.school_name)}</h1>
-        <p class="subtitle">Rapport du centre</p>
-      </div>
-    </header>
+    ${reportHeaderHtml(data.school_name, `Rapport du centre`, logo)}
     <div class="meta-row">
       <span><strong>Période :</strong> ${esc(data.period_label)}</span>
       <span><strong>Généré le :</strong> ${formatDateFr(data.generated_at)}</span>
@@ -435,6 +558,29 @@ export function buildCenterReportHtml(data) {
       <div class="kpi"><div class="label">Pas encore payé</div><div class="value">${s.unpaid_current ?? 0}</div></div>
       <div class="kpi"><div class="label">Retard &gt; 1 mois</div><div class="value">${s.overdue_over_month ?? 0}</div></div>
     </div>
+    ${chartBlock(
+      [
+        { label: 'Ont payé', value: s.paid_students ?? 0, color: '#4aa37c' },
+        { label: 'Pas encore payé', value: s.unpaid_current ?? 0, color: '#e1a540' },
+        { label: 'Retard > 1 mois', value: s.overdue_over_month ?? 0, color: '#e8506f' },
+      ],
+      { format: (n) => `${n} élève${n > 1 ? 's' : ''}`, centerTop: String(s.total_students ?? 0), centerBottom: 'élèves' }
+    )}
+    ${
+      classes.length
+        ? `<h2 class="section-title">Taux de paiement par classe</h2>
+    <table class="report-table"><thead><tr><th>Classe</th><th>Élèves</th><th>Ont payé</th><th style="width:40%">Progression</th></tr></thead><tbody>
+    ${classes
+      .map((cls) => {
+        const t = Number(cls.summary?.total_students || 0);
+        const p = Number(cls.summary?.paid_students || 0);
+        const pct = t > 0 ? Math.round((p / t) * 100) : 0;
+        return `<tr><td><strong>${esc(cls.level_name)}</strong></td><td>${t}</td><td>${p}</td><td><div style="display:flex;align-items:center;gap:8px"><div class="bar" style="flex:1"><i style="width:${pct}%"></i></div><strong>${pct} %</strong></div></td></tr>`;
+      })
+      .join('')}
+    </tbody></table>`
+        : ''
+    }
     ${
       classes.length === 0
         ? '<p>Aucune classe avec des élèves pour cette période.</p>'

@@ -4,6 +4,18 @@ import Modal from '../../components/shared/Modal';
 import { buildSalaryReportHtml } from '../../logic/salaryReportHtml';
 import { formatMoneyExact as formatMoney } from '../../utils/format';
 import { printHtml } from '../../utils/printHtml';
+import { FileDown, Users } from 'lucide-react';
+import MonthPicker from '../../components/shared/MonthPicker';
+import DonutChart from '../../components/ui/DonutChart';
+import CountUp from '../../components/ui/CountUp';
+
+function initials(name) {
+  const parts = String(name || '?')
+    .replace(/^(prof|ma[iî]tre|mr|mme)\.?\s+/i, '')
+    .trim()
+    .split(/\s+/);
+  return ((parts[0]?.[0] || '') + (parts[1]?.[0] || '')).toUpperCase() || '?';
+}
 
 function formatMonthLabel(monthStr) {
   const [y, m] = String(monthStr || '').split('-');
@@ -39,28 +51,32 @@ export default function SalairesPage() {
 
   return (
     <div>
-      <div className="salary-head">
+      <section className="page-hero">
         <div>
-          <h2 style={{ margin: 0 }}>Salaires · {monthLabel}</h2>
-          <p className="muted page-subtitle">
-            Part calculée sur les paiements encaissés ce mois. Le nombre d’élèves compte les élèves qui ont payé, une seule fois.
-          </p>
+          <span className="page-hero-kicker">Salaires des professeurs</span>
+          <h1>{monthLabel}</h1>
+          <p>Part calculée sur les paiements encaissés ce mois. Chaque élève payé compte une seule fois.</p>
         </div>
-        <div className="salary-tools">
-          <div className="field" style={{ margin: 0 }}>
-            <label>Mois</label>
-            <input type="month" value={month} onChange={(e) => setMonth(e.target.value)} />
+        <div className="page-hero-side">
+          <div className="page-hero-total">
+            <span>Total à verser</span>
+            <strong>{board ? <CountUp value={board.total} format={formatMoney} /> : '…'}</strong>
+            {board && (
+              <small>
+                <Users size={13} /> {(board.cards || []).length} professeurs
+              </small>
+            )}
           </div>
-          {board && (
-            <div className="salary-total-block">
-              <strong className="salary-total">{formatMoney(board.total)}</strong>
-              <button type="button" className="btn secondary allow-readonly" onClick={() => printBoard()}>
-                Toutes les fiches (PDF)
+          <div className="page-hero-actions">
+            <MonthPicker month={month} onChange={setMonth} />
+            {board && (
+              <button type="button" className="btn btn-hero allow-readonly" onClick={() => printBoard()}>
+                <FileDown size={16} /> Toutes les fiches (PDF)
               </button>
-            </div>
-          )}
+            )}
+          </div>
         </div>
-      </div>
+      </section>
 
       {err && <div className="card toast-error">{err}</div>}
 
@@ -77,16 +93,65 @@ export default function SalairesPage() {
         </div>
       )}
 
-      <div className="salary-grid">
-        {(board?.cards || []).map((card) => (
-          <button key={card.teacher_id} type="button" className="salary-card" onClick={() => setOpen(card)}>
-            <strong>{card.teacher_name}</strong>
-            <div className="amount">{formatMoney(card.amount)}</div>
-            <div className="count">
-              {card.student_count} élève{card.student_count > 1 ? 's' : ''}
-            </div>
-          </button>
-        ))}
+      {board && board.cards.length > 0 && (
+        <DonutChart
+          title="Répartition des salaires"
+          aside={monthLabel}
+          centerLabel="Total"
+          centerValue={formatMoney(board.total).replace(' DH', '')}
+          centerUnit="DH"
+          format={formatMoney}
+          segments={(() => {
+            const sorted = [...board.cards].sort((x, y) => Number(y.amount) - Number(x.amount));
+            const top = sorted.slice(0, 6).map((c) => ({
+              label: c.teacher_name,
+              value: c.amount,
+              sub: `${c.student_count} élève${c.student_count > 1 ? 's' : ''}`,
+              card: c,
+            }));
+            const rest = sorted.slice(6);
+            if (rest.length) {
+              top.push({
+                label: `Autres (${rest.length} profs)`,
+                value: rest.reduce((a, c) => a + Number(c.amount || 0), 0),
+                sub: rest.map((c) => c.teacher_name).join(', '),
+                color: '#94a3b8',
+              });
+            }
+            return top;
+          })()}
+          onSelect={(seg) => seg.card && setOpen(seg.card)}
+          footer="Cliquez sur un professeur pour voir le détail de ses élèves."
+        />
+      )}
+
+      <div className="salary-grid stagger">
+        {[...(board?.cards || [])]
+          .sort((x, y) => Number(y.amount) - Number(x.amount))
+          .map((card, i) => {
+            const share = board.total > 0 ? (Number(card.amount) / Number(board.total)) * 100 : 0;
+            return (
+              <button key={card.teacher_id} type="button" className="salary-card salary-card-v2" onClick={() => setOpen(card)}>
+                <div className="salary-card-top">
+                  <span className="avatar">{initials(card.teacher_name)}</span>
+                  <span className="salary-card-name">
+                    <strong>{card.teacher_name}</strong>
+                    <span className="muted">
+                      {card.student_count} élève{card.student_count > 1 ? 's' : ''}
+                    </span>
+                  </span>
+                  <span className="salary-rank">#{i + 1}</span>
+                </div>
+                <div className="amount">{formatMoney(card.amount)}</div>
+                <div className="salary-share">
+                  <div className="progress-bar">
+                    <div className="progress-fill" style={{ width: `${Math.max(2, share)}%` }} />
+                  </div>
+                  <span className="muted">{Math.round(share)} % du total</span>
+                </div>
+              </button>
+            );
+          })}
       </div>
 
       {board && board.cards.length === 0 && !err && (

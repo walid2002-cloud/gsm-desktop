@@ -7,6 +7,7 @@ import StudentSubjectsPanel from './StudentSubjectsPanel';
 import ReportActions from '../shared/ReportActions';
 import { buildStudentReportPath } from '../../utils/reportPdf';
 import { detectFormulaFromSubscription } from '../../logic/formulas';
+import StudentId from '../../components/ui/StudentId';
 
 export default function AdminStudentDetailModal({
   detail,
@@ -34,7 +35,7 @@ export default function AdminStudentDetailModal({
     : null;
 
   return (
-    <Modal wide title={student.full_name} onClose={onClose}>
+    <Modal wide title={<>{student.full_name} <StudentId id={student.id} levelName={student.level_name} /></>} onClose={onClose}>
       {showBack && onBack && (
         <div className="nav-back-row nav-back-row-in-modal">
           <BackButton onClick={onBack} ariaLabel={`Retour à ${student.level_name || 'la classe'}`} />

@@ -2,6 +2,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { API_BASE, api, apiDownload, getToken } from '../../api/client';
 import AdmUsers from './Users';
+import { useAuth } from '../../auth/AuthContext';
+import { Database, Globe, UserRound } from 'lucide-react';
 import AdmActivity from './Activity';
 import AdmSubjects from './Subjects';
 import FormulasSettingsTab from './FormulasSettingsTab';
@@ -145,15 +147,32 @@ export default function AdmSettings() {
       {err && <div className="card toast-error">{err}</div>}
 
       {tab === 'general' && (
-        <div className="card">
-          <h3 style={{ marginTop: 0 }}>Paramètres généraux</h3>
-          <p className="muted">
-            Centre de soutien GSM — accessible depuis le navigateur. Les données restent sur l’ordinateur qui lance
-            l’application.
-          </p>
-          <div className="field">
-            <label>Fichier de données</label>
-            <input readOnly value={dbPath || '—'} />
+        <div className="settings-grid">
+          <ProfileCard onDone={setMsg} onError={setErr} />
+          <div className="card settings-card">
+            <h3>
+              <span className="stat-icon tone-blue" aria-hidden="true">
+                {dbPath === 'supabase' ? <Globe size={18} /> : <Database size={18} />}
+              </span>
+              Données
+            </h3>
+            {dbPath === 'supabase' ? (
+              <>
+                <p className="muted">
+                  Vos données sont en ligne (Supabase) : l’appli fonctionne depuis n’importe quel ordinateur ou téléphone,
+                  avec la même base pour l’administration et le secrétariat.
+                </p>
+                <span className="chip-stat ok">En ligne · synchronisé</span>
+              </>
+            ) : (
+              <>
+                <p className="muted">Les données restent sur l’ordinateur qui lance l’application.</p>
+                <div className="field">
+                  <label>Fichier de données</label>
+                  <input readOnly value={dbPath || '—'} />
+                </div>
+              </>
+            )}
           </div>
         </div>
       )}
@@ -201,5 +220,44 @@ export default function AdmSettings() {
         </div>
       )}
     </div>
+  );
+}
+
+function ProfileCard({ onDone, onError }) {
+  const { user, updateMyName } = useAuth();
+  const [name, setName] = useState(user?.name || '');
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    setName(user?.name || '');
+  }, [user?.name]);
+  async function submit(e) {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      await updateMyName(name);
+      onDone?.('Nom mis à jour.');
+    } catch (ex) {
+      onError?.(ex.message || 'Erreur');
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <form className="card settings-card" onSubmit={submit}>
+      <h3>
+        <span className="stat-icon tone-violet" aria-hidden="true">
+          <UserRound size={18} />
+        </span>
+        Mon profil
+      </h3>
+      <p className="muted">Ce nom s’affiche dans le menu et dans le message d’accueil (« Bonjour, … »).</p>
+      <div className="field">
+        <label htmlFor="my-name">Nom affiché</label>
+        <input id="my-name" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} required />
+      </div>
+      <button type="submit" className="btn" disabled={busy || !name.trim() || name.trim() === user?.name}>
+        {busy ? 'Enregistrement…' : 'Enregistrer'}
+      </button>
+    </form>
   );
 }

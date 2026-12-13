@@ -1,3 +1,4 @@
+import ProgressRing from '../../components/ui/ProgressRing';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '../../api/client';
 import { useAuth } from '../../auth/AuthContext';
@@ -302,54 +303,39 @@ export default function ProfsSuiviPage({ embedded = false }) {
           ))}
         </div>
       ) : (
-        <div className="grid cols-2" style={{ gap: 14 }}>
+        <div className="grid cols-2 stagger" style={{ gap: 14 }}>
           {(data?.cards || []).map((card) => (
-            <div key={card.teacher_id} className="card" style={{ padding: 14 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                  <h3 style={{ margin: 0 }}>{card.teacher_name}</h3>
-                  <PrintReportButton
-                    apiPath={buildTeacherReportPath(card.teacher_id, month)}
-                    showPrint={false}
-                    showDownload={true}
-                    downloadLabel="Télécharger PDF"
-                    className="btn secondary btn-sm"
-                  />
+            <div key={card.teacher_id} className="card prof-card">
+              <div className="prof-card-head">
+                <span className="avatar">
+                  {String(card.teacher_name || '?')
+                    .replace(/^(prof|ma[iî]tre)\s+/i, '')
+                    .slice(0, 2)
+                    .toUpperCase()}
+                </span>
+                <div className="prof-card-title">
+                  <h3>{card.teacher_name}</h3>
+                  <div className="prof-card-chips">
+                    <span className="chip-stat">{card.enrolled} inscrits</span>
+                    <span className="chip-stat ok">{card.paid} payés</span>
+                    {card.remaining > 0 ? (
+                      <button type="button" className="chip-stat bad allow-readonly" onClick={() => openUnpaid(card.teacher_id, 'all')}>
+                        {card.remaining} reste{card.remaining > 1 ? 'nt' : ''}
+                      </button>
+                    ) : (
+                      <span className="chip-stat ok">0 reste</span>
+                    )}
+                  </div>
                 </div>
-                <strong style={{ color: pctColor(card.pct) }}>{card.pct}% payé</strong>
+                <ProgressRing pct={card.pct} color={pctColor(card.pct)} label={`${card.pct}% payé`} />
               </div>
-
-              <div className="muted" style={{ fontSize: 13, margin: '6px 0 8px' }}>
-                <strong>{card.enrolled}</strong> inscrits · <strong>{card.paid}</strong> payés ·{' '}
-                {card.remaining > 0 ? (
-                  <button
-                    type="button"
-                    className="link-btn"
-                    style={{ color: '#dc2626', fontWeight: 700 }}
-                    onClick={() => openUnpaid(card.teacher_id, 'all')}
-                  >
-                    {card.remaining} reste{card.remaining > 1 ? 'nt' : ''}
-                  </button>
-                ) : (
-                  <span style={{ color: '#15803d', fontWeight: 700 }}>0 reste</span>
-                )}
-              </div>
-
-              <div
-                style={{
-                  height: 8,
-                  borderRadius: 999,
-                  background: 'var(--border, #e5e7eb)',
-                  overflow: 'hidden',
-                  marginBottom: 10,
-                }}
-              >
-                <div
-                  style={{
-                    width: `${card.pct}%`,
-                    height: '100%',
-                    background: pctColor(card.pct),
-                  }}
+              <div className="prof-card-tools">
+                <PrintReportButton
+                  apiPath={buildTeacherReportPath(card.teacher_id, month)}
+                  showPrint={false}
+                  showDownload={true}
+                  downloadLabel="Télécharger PDF"
+                  className="btn secondary btn-sm"
                 />
               </div>
 

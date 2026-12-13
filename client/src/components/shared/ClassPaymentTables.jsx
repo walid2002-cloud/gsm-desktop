@@ -1,6 +1,7 @@
 import React from 'react';
 import { formatDateFr } from '../../utils/whatsapp';
 import { formatMoney, formatMoneyExact } from '../../utils/format';
+import StudentId from '../../components/ui/StudentId';
 
 function phoneLine(st) {
   const phone = st.phone || st.student_phone;
@@ -50,7 +51,7 @@ export default function ClassPaymentTables({
               {paid.map((st) => (
                 <tr key={st.student_id || st.full_name}>
                   <td>
-                    <div className="student-cell-name">{st.full_name}</div>
+                    <div className="student-cell-name">{st.full_name} <StudentId id={st.student_id} /></div>
                     {phoneLine(st)}
                     {renderNameExtra ? renderNameExtra(st) : null}
                   </td>
@@ -84,7 +85,7 @@ export default function ClassPaymentTables({
               {unpaid.map((st) => (
                 <tr key={st.student_id || st.full_name}>
                   <td>
-                    <div className="student-cell-name">{st.full_name}</div>
+                    <div className="student-cell-name">{st.full_name} <StudentId id={st.student_id} /></div>
                     {phoneLine(st)}
                     {renderNameExtra ? renderNameExtra(st) : null}
                   </td>
@@ -118,7 +119,7 @@ export default function ClassPaymentTables({
               {overdue.map((st) => (
                 <tr key={st.student_id || st.full_name} className="row-late">
                   <td>
-                    <div className="student-cell-name">{st.full_name}</div>
+                    <div className="student-cell-name">{st.full_name} <StudentId id={st.student_id} /></div>
                     {phoneLine(st)}
                     {renderNameExtra ? renderNameExtra(st) : null}
                   </td>
