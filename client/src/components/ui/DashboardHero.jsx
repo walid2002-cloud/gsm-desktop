@@ -4,9 +4,7 @@ import { useAuth } from '../../auth/AuthContext';
 import { useI18n } from '../../i18n/LanguageContext';
 
 function greeting(lang) {
-  const h = new Date().getHours();
-  if (lang === 'ar') return h < 18 ? 'صباح الخير' : 'مساء الخير';
-  return h < 18 ? 'Bonjour' : 'Bonsoir';
+  return lang === 'ar' ? 'مرحبا' : 'Bonjour';
 }
 
 /** Bandeau d'accueil animé en haut des tableaux de bord. */
