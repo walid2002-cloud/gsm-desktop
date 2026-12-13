@@ -4,17 +4,8 @@
   "outputDirectory": "client/dist",
   "framework": null,
   "rewrites": [
-    {
-      "source": "/api/proxy",
-      "destination": "/api/proxy"
-    },
-    {
-      "source": "/api/(.*)",
-      "destination": "/api/proxy?gsmApiPath=/api/$1"
-    },
-    {
-      "source": "/((?!api/).*)",
-      "destination": "/index.html"
-    }
+    { "source": "/api/proxy", "destination": "/api/proxy" },
+    { "source": "/api/(.*)", "destination": "/api/proxy?gsmApiPath=/api/$1" },
+    { "source": "/((?!api/).*)", "destination": "/index.html" }
   ]
 }
