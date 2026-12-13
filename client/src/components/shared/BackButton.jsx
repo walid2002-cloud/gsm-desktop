@@ -1,4 +1,5 @@
 import React from 'react';
+import { ArrowLeft } from 'lucide-react';
 
 /**
  * Bouton Retour réutilisable pour les navigations imbriquées.
@@ -15,7 +16,7 @@ export default function BackButton({ onClick, label = 'Retour', ariaLabel }) {
       onClick={onClick}
       aria-label={ariaLabel || label}
     >
-      <span className="nav-back-icon" aria-hidden="true">←</span>
+      <ArrowLeft className="nav-back-icon" size={16} aria-hidden="true" />
       {label}
     </button>
   );

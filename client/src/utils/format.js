@@ -1,6 +1,9 @@
+/** Espace insécable classique : l’espace fine (U+202F) de fr-FR n’existe pas dans toutes les polices. */
+const nbsp = (s) => s.replace(/\u202f/g, '\u00a0');
+
 export function formatMoney(amount) {
   const n = Math.round(Number(amount) || 0);
-  return `${n.toLocaleString('fr-FR')} DH`;
+  return `${nbsp(n.toLocaleString('fr-FR'))} DH`;
 }
 
 /** Garde les centimes pour qu’un total soit la somme des lignes affichées. */
@@ -8,7 +11,7 @@ export function formatMoneyExact(amount) {
   const x = Number(amount);
   const n = Number.isFinite(x) ? Math.round(x * 100) / 100 : 0;
   const digits = Number.isInteger(n) ? 0 : 2;
-  return `${n.toLocaleString('fr-FR', { minimumFractionDigits: digits, maximumFractionDigits: 2 })} DH`;
+  return `${nbsp(n.toLocaleString('fr-FR', { minimumFractionDigits: digits, maximumFractionDigits: 2 }))} DH`;
 }
 
 export function formatPercent(value) {

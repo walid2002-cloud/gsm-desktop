@@ -127,7 +127,7 @@ export default function TeachersPayrollPage({ defaultView = 'remaining', embedde
           {!embedded && (
             <>
               <div className="nav-back-row">
-                <BackButton onClick={() => nav('/adm')} label="← Retour" ariaLabel="Retour au tableau de bord" />
+                <BackButton onClick={() => nav('/adm')} label="Retour" ariaLabel="Retour au tableau de bord" />
               </div>
               <h2 style={{ margin: 0 }}>{config.title}</h2>
             </>
