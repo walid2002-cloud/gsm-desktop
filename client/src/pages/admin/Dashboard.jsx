@@ -1,9 +1,29 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { useInstantCache } from '../../hooks/useInstantCache';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../../api/client';
 import { usePaymentRefresh } from '../../context/DataRefreshContext';
 import { useI18n } from '../../i18n/LanguageContext';
 import { formatMoney } from '../../utils/format';
+import {
+  AlarmClock,
+  Banknote,
+  ChevronDown,
+  ChevronUp,
+  CalendarCheck,
+  GraduationCap,
+  HandCoins,
+  Landmark,
+  Receipt,
+  TrendingUp,
+  UserCheck,
+  UserPlus,
+  Users,
+  Wallet,
+} from 'lucide-react';
+import CountUp from '../../components/ui/CountUp';
+import DashboardHero from '../../components/ui/DashboardHero';
+import StatCard from '../../components/ui/StatCard';
 
 const RANGES = [
   { id: 'month', key: 'dash.monthly' },
@@ -15,22 +35,21 @@ const RANGES = [
 export default function AdmDashboard() {
   const nav = useNavigate();
   const { t } = useI18n();
-  const [d, setD] = useState(null);
-  const [byLevel, setByLevel] = useState([]);
-  const [evolution, setEvolution] = useState(null);
+  const [d, setD] = useInstantCache('adm-dashboard');
+  const [byLevel, setByLevel] = useInstantCache('adm-by-level', []);
+  const [evolution, setEvolution] = useInstantCache(`adm-evolution`);
+  const [showDetails, setShowDetails] = useState(false);
   const [range, setRange] = useState('6m');
   const [cycle, setCycle] = useState('');
 
+  // Chaque bloc s'affiche dès que ses données arrivent (au lieu d'attendre le plus lent).
   const load = useCallback(async () => {
-    const [dash, bl, evo] = await Promise.all([
-      api('/dashboard'),
-      api('/dashboard/by-level'),
-      api(`/dashboard/student-evolution?range=${range}${cycle ? `&cycle=${cycle}` : ''}`),
+    await Promise.allSettled([
+      api('/dashboard').then(setD),
+      api('/dashboard/by-level').then((bl) => setByLevel(bl.byLevel || [])),
+      api(`/dashboard/student-evolution?range=${range}${cycle ? `&cycle=${cycle}` : ''}`).then(setEvolution),
     ]);
-    setD(dash);
-    setByLevel(bl.byLevel || []);
-    setEvolution(evo);
-  }, [range, cycle]);
+  }, [range, cycle, setD, setByLevel, setEvolution]);
 
   useEffect(() => {
     load().catch(() => {});
@@ -49,67 +68,29 @@ export default function AdmDashboard() {
 
   return (
     <div>
-      <div className="topbar">
-        <h2 style={{ margin: 0 }}>{t('dash.title')}</h2>
-      </div>
-      <div className="grid cols-4">
-        <button type="button" className="card stat stat-clickable" onClick={() => nav('/adm/finances?tab=encaissements')}>
-          <div className="label">{t('dash.todayCollect')}</div>
-          <div className="value">{formatMoney(d?.paymentsToday)}</div>
-          <span className="stat-click-hint">{t('dash.see')}</span>
-        </button>
-        <div className="card stat">
-          <div className="label">{t('dash.monthCollect')}</div>
-          <div className="value">{formatMoney(d?.monthCollected)}</div>
-        </div>
-        <button type="button" className="card stat stat-clickable" onClick={() => nav('/adm/finances?tab=encaissements')}>
-          <div className="label">Frais d’inscription encaissés</div>
-          <div className="value">{formatMoney(d?.registrationFeesMonth)}</div>
-          <span className="stat-click-hint">
-            {d?.registrationFeesCount ?? 0} élève{(d?.registrationFeesCount ?? 0) !== 1 ? 's' : ''} ce mois-ci
-          </span>
-        </button>
-        <div className="card stat">
-          <div className="label">{t('dash.activeStudents')}</div>
-          <div className="value">{d ? (d.activeStudents ?? 0) : '—'}</div>
-        </div>
-        <div className="card stat">
-          <div className="label">{t('dash.enrolledMonth')}</div>
-          <div className="value">{d?.enrolledThisMonth ?? 0}</div>
-        </div>
-        <button type="button" className="card stat stat-warning stat-clickable" onClick={() => nav('/adm/finances?tab=encaissements')}>
-          <div className="label">{t('dash.remaining')}</div>
-          <div className="value">{formatMoney(d?.remainingToCollect)}</div>
-          <span className="stat-click-hint">{t('dash.see')}</span>
-        </button>
-        <button type="button" className="card stat stat-danger stat-clickable" onClick={() => nav('/adm/eleves-en-retard')}>
-          <div className="label">{t('dash.lateStudents')}</div>
-          <div className="value">{d?.lateCount ?? 0}</div>
-          <span className="stat-click-hint">{t('dash.seeList')}</span>
-        </button>
-        <div className="card stat">
-          <div className="label">{t('dash.schoolShare')}</div>
-          <div className="value">{formatMoney(d?.estimatedSchoolShareMonth)}</div>
-        </div>
-        <div className="card stat">
-          <div className="label">{t('dash.activeTeachers')}</div>
-          <div className="value">{d ? (d.teacherPayroll?.active_teachers ?? 0) : '—'}</div>
-        </div>
-        <button type="button" className="card stat stat-warning stat-clickable" onClick={() => nav('/adm/profs-a-regler')}>
-          <div className="label">{t('dash.toPayTeachers')}</div>
-          <div className="value">{formatMoney(d?.teacherPayroll?.total_to_pay)}</div>
-          <span className="stat-click-hint">{t('dash.see')}</span>
-        </button>
-        <button type="button" className="card stat stat-clickable" onClick={() => nav('/adm/profs-payes')}>
-          <div className="label">{t('dash.teachersPaid')}</div>
-          <div className="value">{d ? (d.teacherPayroll?.teachers_paid ?? 0) : '—'}</div>
-          <span className="stat-click-hint">{t('dash.seeList')}</span>
-        </button>
-        <button type="button" className="card stat stat-warning stat-clickable" onClick={() => nav('/adm/charges')}>
-          <div className="label">Charges du centre (mois)</div>
-          <div className="value">{formatMoney(d?.chargesMonth)}</div>
-          <span className="stat-click-hint">{t('dash.see')}</span>
-        </button>
+      <DashboardHero
+        subtitle={t('dash.title')}
+        highlights={[
+          { label: t('dash.monthCollect'), value: d ? <CountUp value={d.monthCollected} format={formatMoney} /> : '…' },
+          { label: t('dash.activeStudents'), value: d ? <CountUp value={d.activeStudents} /> : '…' },
+          { label: t('dash.lateStudents'), value: d ? <CountUp value={d.lateCount} /> : '…' },
+        ]}
+        actions={
+          <>
+            <button type="button" className="btn btn-hero" onClick={() => nav('/adm/finances?tab=encaissements')}>
+              <Wallet size={16} /> Finances
+            </button>
+            <button type="button" className="btn btn-hero-ghost" onClick={() => nav('/adm/eleves-en-retard')}>
+              <AlarmClock size={16} /> {t('dash.lateStudents')}
+            </button>
+          </>
+        }
+      />
+      <div className="grid cols-4 stagger">
+        <StatCard icon={Banknote} tone="green" loading={!d} label={t('dash.todayCollect')} value={d?.paymentsToday} format={formatMoney} hint={t('dash.see')} onClick={() => nav('/adm/finances?tab=encaissements')} />
+        <StatCard icon={UserPlus} tone="pink" loading={!d} label={t('dash.enrolledMonth')} value={d?.enrolledThisMonth} />
+        <StatCard icon={HandCoins} tone="amber" loading={!d} className="stat-warning" label={t('dash.toPayTeachers')} value={d?.teacherPayroll?.total_to_pay} format={formatMoney} hint={t('dash.see')} onClick={() => nav('/adm/profs-a-regler')} />
+        <StatCard icon={Landmark} tone="violet" loading={!d} label={t('dash.schoolShare')} value={d?.estimatedSchoolShareMonth} format={formatMoney} />
       </div>
 
       <div className="card" style={{ marginTop: 20 }}>
@@ -137,20 +118,47 @@ export default function AdmDashboard() {
             {deltaPct} %
           </p>
         )}
-        <div className="evo-chart">
-          {evoPoints.map((p) => (
+        <div className={`evo-chart${evolution ? '' : ' is-loading'}`} key={`${range}-${cycle}`}>
+          {!evolution &&
+            Array.from({ length: 6 }, (_, i) => (
+              <div key={i} className="evo-col">
+                <div className="evo-bar-wrap">
+                  <div className="skeleton evo-skeleton" style={{ height: `${30 + ((i * 13) % 55)}%` }} />
+                </div>
+              </div>
+            ))}
+          {evoPoints.map((p, i) => (
             <div key={p.period || p.id} className="evo-col" title={`${p.period || ''} : ${p.count ?? 0}`}>
               <div className="evo-bar-wrap">
-                <div className="evo-bar" style={{ height: `${Math.max(8, ((Number(p.count) || 0) / maxEvo) * 100)}%` }} />
+                <div
+                  className="evo-bar"
+                  style={{ height: `${Math.max(8, ((Number(p.count) || 0) / maxEvo) * 100)}%`, animationDelay: `${i * 70}ms` }}
+                />
               </div>
-              <span className="evo-count">{p.count ?? 0}</span>
+              <span className="evo-count">
+                <CountUp value={p.count} />
+              </span>
               <span className="evo-label">{String(p.period || '').slice(5) || '—'}</span>
             </div>
           ))}
         </div>
       </div>
 
-      <div className="grid cols-2" style={{ marginTop: 20 }}>
+      <div className="details-toggle-row">
+        <button type="button" className="btn secondary" onClick={() => setShowDetails((v) => !v)} aria-expanded={showDetails}>
+          {showDetails ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+          {showDetails ? 'Masquer les détails' : 'Plus de détails'}
+        </button>
+      </div>
+      {showDetails && (
+        <div className="details-panel">
+          <div className="grid cols-4 stagger">
+            <StatCard icon={Receipt} tone="blue" label="Frais d’inscription encaissés" value={d?.registrationFeesMonth} format={formatMoney} hint={`${d?.registrationFeesCount ?? 0} élève${(d?.registrationFeesCount ?? 0) !== 1 ? 's' : ''} ce mois-ci`} onClick={() => nav('/adm/finances?tab=encaissements')} />
+            <StatCard icon={GraduationCap} tone="blue" label={t('dash.activeTeachers')} value={d?.teacherPayroll?.active_teachers} />
+            <StatCard icon={UserCheck} tone="green" label={t('dash.teachersPaid')} value={d?.teacherPayroll?.teachers_paid} hint={t('dash.seeList')} onClick={() => nav('/adm/profs-payes')} />
+            <StatCard icon={CalendarCheck} tone="slate" label="Charges du centre (mois)" value={d?.chargesMonth} format={formatMoney} hint={t('dash.see')} onClick={() => nav('/adm/charges')} />
+          </div>
+          <div className="grid cols-2" style={{ marginTop: 20 }}>
         <div className="card">
           <h3 style={{ marginTop: 0 }}>{t('dash.daily')}</h3>
           <div className="bar-chart">
@@ -184,9 +192,9 @@ export default function AdmDashboard() {
             </tbody>
           </table>
         </div>
-      </div>
+          </div>
 
-      <div className="card" style={{ marginTop: 20 }}>
+          <div className="card" style={{ marginTop: 20 }}>
         <h3 style={{ marginTop: 0 }}>{t('dash.collectByLevel')}</h3>
         <table className="table">
           <thead>
@@ -204,7 +212,9 @@ export default function AdmDashboard() {
             ))}
           </tbody>
         </table>
-      </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
