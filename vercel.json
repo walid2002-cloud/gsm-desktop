@@ -5,10 +5,6 @@
   "framework": null,
   "rewrites": [
     {
-      "source": "/api/cron/rappel-secretaire",
-      "destination": "/api/cron/rappel-secretaire"
-    },
-    {
       "source": "/api/proxy",
       "destination": "/api/proxy"
     },
@@ -19,12 +15,6 @@
     {
       "source": "/((?!api/).*)",
       "destination": "/index.html"
-    }
-  ],
-  "crons": [
-    {
-      "path": "/api/cron/rappel-secretaire",
-      "schedule": "0 11 * * *"
     }
   ]
 }

@@ -1,6 +1,5 @@
 /**
- * Calcul des impayés (à réclamer / aujourd'hui / à venir), partagé entre
- * l'interface web et le rappel WhatsApp quotidien (api/cron).
+ * Calcul des impayés (à réclamer / aujourd'hui / à venir).
  * Fonctions pures : aucune dépendance à Supabase ni au navigateur.
  */
 import { roundMoney, SETTLED_REMAINDER } from './money.js';
