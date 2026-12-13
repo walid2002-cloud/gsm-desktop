@@ -5,7 +5,12 @@ import App from './App';
 import { AuthProvider } from './auth/AuthContext';
 import { DataRefreshProvider } from './context/DataRefreshContext';
 import { LanguageProvider } from './i18n/LanguageContext';
+import '@fontsource-variable/plus-jakarta-sans';
+import '@fontsource/cairo/400.css';
+import '@fontsource/cairo/600.css';
+import '@fontsource/cairo/700.css';
 import './styles/global.css';
+import './styles/modern.css';
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>

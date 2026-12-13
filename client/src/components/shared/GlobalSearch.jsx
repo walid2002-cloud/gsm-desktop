@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Search } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../../api/client';
 import { useI18n } from '../../i18n/LanguageContext';
@@ -7,6 +8,18 @@ export default function GlobalSearch({ basePath }) {
   const nav = useNavigate();
   const { t } = useI18n();
   const [q, setQ] = useState('');
+  const inputRef = useRef(null);
+
+  useEffect(() => {
+    function onKey(e) {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        inputRef.current?.focus();
+      }
+    }
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, []);
   const [data, setData] = useState(null);
   const [open, setOpen] = useState(false);
   const wrapRef = React.useRef(null);
@@ -52,7 +65,9 @@ export default function GlobalSearch({ basePath }) {
 
   return (
     <div className="global-search" ref={wrapRef}>
+      <Search className="global-search-icon" size={17} aria-hidden="true" />
       <input
+        ref={inputRef}
         type="search"
         placeholder={t('search')}
         value={q}
@@ -62,6 +77,7 @@ export default function GlobalSearch({ basePath }) {
         }}
         onFocus={() => setOpen(true)}
       />
+      <kbd className="global-search-kbd" aria-hidden="true">Ctrl K</kbd>
       {open && q.trim().length >= 2 && (
         <div className="global-search-results">
           {empty && <div className="search-empty">{t('noResults')}</div>}

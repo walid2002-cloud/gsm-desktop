@@ -1,6 +1,7 @@
 const fr = {
   appName: 'GSM Mohammedia',
   loginTitle: 'Connexion centre de soutien',
+  loginTagline: 'Élèves, paiements, professeurs et finances du centre, au même endroit.',
   username: "Nom d'utilisateur",
   email: 'E-mail',
   password: 'Mot de passe',
@@ -164,6 +165,7 @@ const fr = {
 const ar = {
   appName: 'GSM Mohammedia',
   loginTitle: 'تسجيل الدخول — مركز الدعم',
+  loginTagline: 'التلاميذ والأداءات والأساتذة ومالية المركز، في مكان واحد.',
   username: 'اسم المستخدم',
   email: 'البريد الإلكتروني',
   password: 'كلمة المرور',

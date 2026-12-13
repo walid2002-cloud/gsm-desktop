@@ -107,7 +107,7 @@ export default function LateStudents() {
       <div className="topbar">
         <div>
           <div className="nav-back-row">
-            <BackButton onClick={() => nav('/adm')} label="← Retour" ariaLabel="Retour au tableau de bord" />
+            <BackButton onClick={() => nav('/adm')} label="Retour" ariaLabel="Retour au tableau de bord" />
           </div>
           <h2 style={{ margin: 0 }}>{t('late.title')}</h2>
           {summary && (
