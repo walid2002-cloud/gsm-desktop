@@ -8,6 +8,10 @@ import { formatLevelShort } from '../../components/shared/constants';
 import { useDataRefresh, usePaymentRefresh } from '../../context/DataRefreshContext';
 import { formatMoney } from '../../utils/format';
 import { collectPayments, expectedCollectAmount } from '../../utils/collectPayments';
+import { AlarmClock, Banknote, CalendarClock, CreditCard, Users } from 'lucide-react';
+import CountUp from '../../components/ui/CountUp';
+import DashboardHero from '../../components/ui/DashboardHero';
+import StatCard from '../../components/ui/StatCard';
 
 export default function SecDashboard() {
   const nav = useNavigate();
@@ -88,37 +92,27 @@ export default function SecDashboard() {
 
   return (
     <div>
-      <div className="topbar">
-        <div>
-          <h2>Accueil</h2>
-          <p className="muted page-subtitle">Ce que vous devez faire aujourd'hui.</p>
-        </div>
-      </div>
+      <DashboardHero
+        subtitle="Ce que vous devez faire aujourd'hui."
+        highlights={[
+          { label: 'Encaissé aujourd’hui', value: d ? <CountUp value={d.paymentsTodayAmount} format={formatMoney} /> : '…' },
+          { label: 'À encaisser', value: <CountUp value={collectable.length} /> },
+        ]}
+        actions={
+          <button type="button" className="btn btn-hero" onClick={() => document.getElementById('a-faire')?.scrollIntoView({ behavior: 'smooth' })}>
+            <Banknote size={16} /> Encaisser maintenant
+          </button>
+        }
+      />
 
       {err && <LoadError message={err} onRetry={() => loadDashboard().catch((e) => setErr(e.message))} />}
 
-      <div className="grid cols-5 kpi-row">
-        <div className="card stat"><div className="label">Élèves actifs</div><div className="value">{d == null ? '—' : (d.activeStudents ?? 0)}</div></div>
-        <button type="button" className="card stat stat-clickable" onClick={() => nav('/sec/paiements')}>
-          <div className="label">Paiements aujourd&apos;hui</div>
-          <div className="value">{d?.paymentsTodayCount ?? 0}</div>
-          <span className="stat-click-hint">Voir</span>
-        </button>
-        <button type="button" className="card stat stat-clickable" onClick={() => nav('/sec/paiements')}>
-          <div className="label">Montant encaissé aujourd&apos;hui</div>
-          <div className="value">{formatMoney(d?.paymentsTodayAmount)}</div>
-          <span className="stat-click-hint">Voir</span>
-        </button>
-        <button type="button" className="card stat stat-warning stat-clickable" onClick={() => nav('/sec/alertes')}>
-          <div className="label">À payer aujourd&apos;hui</div>
-          <div className="value">{d?.dueTodayCount ?? 0}</div>
-          <span className="stat-click-hint">Voir la liste</span>
-        </button>
-        <button type="button" className="card stat stat-danger stat-clickable" onClick={() => nav('/sec/alertes')}>
-          <div className="label">À réclamer</div>
-          <div className="value">{d?.lateCount ?? 0}</div>
-          <span className="stat-click-hint">Voir la liste</span>
-        </button>
+      <div className="grid cols-5 kpi-row stagger">
+        <StatCard icon={Users} tone="teal" loading={!d && !err} label="Élèves actifs" value={d?.activeStudents} />
+        <StatCard icon={CreditCard} tone="blue" loading={!d && !err} label="Paiements aujourd'hui" value={d?.paymentsTodayCount} hint="Voir" onClick={() => nav('/sec/paiements')} />
+        <StatCard icon={Banknote} tone="green" loading={!d && !err} label="Montant encaissé aujourd'hui" value={d?.paymentsTodayAmount} format={formatMoney} hint="Voir" onClick={() => nav('/sec/paiements')} />
+        <StatCard icon={CalendarClock} tone="amber" loading={!d && !err} className="stat-warning" label="À payer aujourd'hui" value={d?.dueTodayCount} hint="Voir la liste" onClick={() => nav('/sec/alertes')} />
+        <StatCard icon={AlarmClock} tone="red" loading={!d && !err} className="stat-danger" label="À réclamer" value={d?.lateCount} hint="Voir la liste" onClick={() => nav('/sec/alertes')} />
       </div>
 
       {flash && (
@@ -128,7 +122,7 @@ export default function SecDashboard() {
         </div>
       )}
 
-      <div className="card" style={{ marginBottom: 16 }}>
+      <div className="card" id="a-faire" style={{ marginBottom: 16 }}>
         <h3 style={{ marginTop: 0 }}>À faire aujourd'hui</h3>
         <p className="muted" style={{ marginTop: 0 }}>Cochez les élèves du mois, puis encaissez tout d’un coup.</p>
         {todayTasks.length === 0 && <p className="muted empty-state">Rien d'urgent pour le moment.</p>}

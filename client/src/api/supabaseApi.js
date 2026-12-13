@@ -19,6 +19,7 @@ import { displayCycle } from '../utils/cycles.js';
 import { buildLevelSubjectBreakdown } from '../logic/subjectMonth.js';
 import { handleSupabaseApiV3, fetchRegistrationFeesForMonth } from './supabaseApiV3.js';
 import { computeMonthTotalsWithFees } from '../logic/registrationFees.js';
+import { computeFollowUp } from '../logic/followUp.js';
 import {
   buildStudentsTemplateAoA,
   buildTeachersTemplateAoA,
@@ -71,8 +72,30 @@ async function restMinimal(path, method, body) {
   }
 }
 
+/**
+ * Petit cache mémoire (quelques secondes) : plusieurs écrans demandent les mêmes
+ * données en même temps (tableau de bord, compteur d'alertes, by-level…).
+ * Les requêtes identiques en cours sont partagées, et toute écriture vide le cache.
+ */
+const memo = new Map();
+function cached(key, ttlMs, fn) {
+  const hit = memo.get(key);
+  if (hit && Date.now() - hit.at < ttlMs) return hit.promise;
+  const promise = Promise.resolve()
+    .then(fn)
+    .catch((e) => {
+      memo.delete(key);
+      throw e;
+    });
+  memo.set(key, { at: Date.now(), promise });
+  return promise;
+}
+export function clearApiCache() {
+  memo.clear();
+}
+
 async function meRole() {
-  const me = await rpc('gsm_me');
+  const me = await cached('me', 60000, () => rpc('gsm_me'));
   return me?.user;
 }
 
@@ -116,7 +139,7 @@ function payrollCtxFromFinance(fin) {
 }
 
 async function adminFinance(month) {
-  return rpc('gsm_admin_finance_context', { p_month: month || null });
+  return cached(`fin:${month || ''}`, 15000, () => rpc('gsm_admin_finance_context', { p_month: month || null }));
 }
 
 /** Enrichit les abonnements avec nom/téléphone (requis par classTracking). */
@@ -218,28 +241,12 @@ function withSubjectLines(rows, bySub) {
 
 const PDF_LATE_AFTER_DAYS = 7;
 
-const CALL_STATUS_LABELS = {
-  a_appeler: 'À réclamer',
-  appele: 'Appelé',
-  a_rappeler: 'À rappeler',
-};
-
-function paidSinceDue(payments, subscriptionId, dueDate, today) {
-  const start = String(dueDate || '').slice(0, 10);
-  if (!start) return 0;
-  const end = String(today).slice(0, 10);
-  return roundMoney(
-    (payments || []).reduce((sum, p) => {
-      if (Number(p.subscription_id) !== Number(subscriptionId)) return sum;
-      const d = String(p.payment_date || '').slice(0, 10);
-      if (d < start || d > end) return sum;
-      return sum + Number(p.amount || 0);
-    }, 0)
-  );
+/** Impayés du mois en cours. À réclamer seulement après plus de 7 jours. */
+function loadFollowUp() {
+  return cached('followUp', 15000, loadFollowUpFresh);
 }
 
-/** Impayés du mois en cours. À réclamer seulement après plus de 7 jours. */
-async function loadFollowUp() {
+async function loadFollowUpFresh() {
   const today = todayStr();
   const [{ data: subs, error: subErr }, { data: students, error: stErr }, { data: levels, error: lvErr }, { data: payments, error: payErr }, { data: logs, error: logErr }] =
     await Promise.all([
@@ -258,68 +265,7 @@ async function loadFollowUp() {
   if (payErr) errFrom(payErr);
   if (logErr) errFrom(logErr);
 
-  const studentById = Object.fromEntries((students || []).map((s) => [Number(s.id), s]));
-  const levelName = Object.fromEntries((levels || []).map((l) => [Number(l.id), l.name]));
-  const latestLog = {};
-  for (const log of logs || []) {
-    const key = `${log.student_id}|${String(log.due_date || '').slice(0, 10)}`;
-    if (!latestLog[key]) latestLog[key] = log;
-  }
-
-  const claim = [];
-  const todayRows = [];
-  const upcoming = [];
-  for (const sub of subs || []) {
-    const stu = studentById[Number(sub.student_id)];
-    if (!stu || stu.status !== 'active' || stu.continuation_status === 'stopped') continue;
-    const due = String(sub.due_date || '').slice(0, 10);
-    if (!due) continue;
-    const expected = expectedForViewedMonth(sub, due.slice(0, 7));
-    const paid = paidSinceDue(payments, sub.id, due, today);
-    const remaining = roundMoney(Math.max(0, expected - paid));
-    if (remaining <= SETTLED_REMAINDER) continue;
-    const late = daysLate(due, today);
-    const log = latestLog[`${stu.id}|${due}`];
-    const row = {
-      student_id: stu.id,
-      subscription_id: sub.id,
-      full_name: stu.full_name,
-      level_name: levelName[Number(sub.level_id)] || levelName[Number(stu.level_id)] || '',
-      phone: stu.student_phone || stu.parent_phone || null,
-      student_phone: stu.student_phone,
-      parent_phone: stu.parent_phone,
-      amount_due: remaining,
-      remaining_amount: remaining,
-      monthly_price: expected,
-      total_price: roundMoney(sub.total_price),
-      due_date: due,
-      days_late: late,
-      isPartial: paid > SETTLED_REMAINDER,
-      payment_status: paid > SETTLED_REMAINDER ? 'partiel' : 'en_retard',
-      call_status: log?.status || 'a_appeler',
-      call_status_label: CALL_STATUS_LABELS[log?.status] || CALL_STATUS_LABELS.a_appeler,
-      call_date: log?.call_date || null,
-      call_note: log?.note || null,
-    };
-    if (due === today) {
-      todayRows.push({ ...row, alertStatus: 'today', payment_status: row.isPartial ? 'partiel' : 'non_paye' });
-    } else if (due > today) {
-      upcoming.push({ ...row, alertStatus: 'upcoming', payment_status: row.isPartial ? 'partiel' : 'non_paye' });
-    } else if (isCallListEligible(due, today)) {
-      claim.push({ ...row, alertStatus: 'late' });
-    }
-  }
-  const byName = (a, b) => String(a.full_name || '').localeCompare(String(b.full_name || ''), 'fr');
-  claim.sort((a, b) => b.days_late - a.days_late || byName(a, b));
-  todayRows.sort(byName);
-  upcoming.sort(byName);
-  return {
-    todayDate: today,
-    claim,
-    today: todayRows,
-    upcoming,
-    counts: { late: claim.length, today: todayRows.length, upcoming: upcoming.length },
-  };
+  return computeFollowUp({ subs, students, levels, payments, logs }, today);
 }
 
 function splitTeacherStudents(students) {
@@ -898,6 +844,9 @@ export async function supabaseApi(path, options = {}) {
   }
   const { pathname, query } = parsePath(path);
   const parts = pathname.split('/').filter(Boolean);
+  if (method !== 'GET' && method !== 'HEAD') {
+    clearApiCache();
+  }
   if (method !== 'GET' && method !== 'HEAD' && pathname !== '/auth/change-password') {
     const role = (await meRole())?.role;
     if (role === 'ASSOCIE') errFrom({ message: 'Compte associé : lecture seule', code: '42501' });
@@ -927,16 +876,36 @@ export async function supabaseApi(path, options = {}) {
 
   // —— Dashboard ——
   if (pathname === '/dashboard') {
-    const dash = await rpc('gsm_dashboard');
     const today = new Date().toISOString().slice(0, 10);
     const month = today.slice(0, 7);
-    const { count: enrolledThisMonth } = await supabase
-      .from('students')
-      .select('id', { count: 'exact', head: true })
-      .eq('status', 'active')
-      .gte('enrollment_date', `${month}-01`);
-    const { data: levels } = await supabase.from('levels').select('id, name').eq('is_active', 1);
-    const { data: activeStudentsRows } = await supabase.from('students').select('level_id').eq('status', 'active');
+    // Toutes les lectures indépendantes partent en même temps (au lieu d'une par une).
+    const [dash, enrolledRes, levelsRes, activeRes, user, regFees, chargesRes, followUp] = await Promise.all([
+      rpc('gsm_dashboard'),
+      supabase
+        .from('students')
+        .select('id', { count: 'exact', head: true })
+        .eq('status', 'active')
+        .gte('enrollment_date', `${month}-01`),
+      supabase.from('levels').select('id, name').eq('is_active', 1),
+      supabase.from('students').select('level_id').eq('status', 'active'),
+      meRole(),
+      fetchRegistrationFeesForMonth(month).catch(() => ({
+        total: 0,
+        count: 0,
+        byStudent: {},
+        paidEverByStudent: {},
+      })),
+      supabase
+        .from('charges')
+        .select('amount')
+        .gte('charge_date', `${month}-01`)
+        .lte('charge_date', `${month}-31`),
+      loadFollowUp().catch(() => null),
+    ]);
+    const enrolledThisMonth = enrolledRes.count;
+    const levels = levelsRes.data;
+    const activeStudentsRows = activeRes.data;
+    const chargeRows = chargesRes.data;
     const byLevelStudents = (levels || []).map((l) => ({
       level_name: l.name,
       count: (activeStudentsRows || []).filter((s) => Number(s.level_id) === Number(l.id)).length,
@@ -944,16 +913,10 @@ export async function supabaseApi(path, options = {}) {
     const activeStudents = dash.activeStudents ?? (activeStudentsRows || []).length;
     const amountToday = dash.amountToday ?? 0;
     const paymentsTodayCount = dash.paymentsToday ?? 0;
-    const role = (await meRole()).role;
+    const role = user?.role;
     let courseCollectedMonth = amountToday;
     let teacherShareMonth = 0;
     let payrollStats = { active_teachers: 0, total_to_pay: 0, teachers_paid: 0 };
-    const regFees = await fetchRegistrationFeesForMonth(month).catch(() => ({
-      total: 0,
-      count: 0,
-      byStudent: {},
-      paidEverByStudent: {},
-    }));
     if (role === 'ADMIN' || role === 'ASSOCIE') {
       const fin = await adminFinance(month);
       const payroll = getTeacherPaymentSummary(month, payrollCtxFromFinance(fin));
@@ -978,15 +941,9 @@ export async function supabaseApi(path, options = {}) {
       teacherShare: teacherShareMonth,
       registrationFeesTotal: regFees.total || 0,
     });
-    const { data: chargeRows } = await supabase
-      .from('charges')
-      .select('amount')
-      .gte('charge_date', `${month}-01`)
-      .lte('charge_date', `${month}-31`);
     const chargesMonth = roundMoney(
       (chargeRows || []).reduce((acc, c) => acc + Number(c.amount || 0), 0)
     );
-    const followUp = await loadFollowUp().catch(() => null);
     return {
       ...dash,
       role,
@@ -2379,6 +2336,7 @@ export async function supabaseApi(path, options = {}) {
 }
 
 export async function supabaseLogin(email, password) {
+  clearApiCache();
   const { data, error } = await supabase.auth.signInWithPassword({ email, password });
   if (error) {
     const e = new Error(error.message.includes('Invalid') ? 'Identifiants incorrects' : error.message);
@@ -2391,6 +2349,7 @@ export async function supabaseLogin(email, password) {
 }
 
 export async function supabaseLogout() {
+  clearApiCache();
   await supabase.auth.signOut();
 }
 
