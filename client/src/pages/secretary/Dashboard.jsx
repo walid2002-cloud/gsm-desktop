@@ -96,7 +96,11 @@ export default function SecDashboard() {
         subtitle="Ce que vous devez faire aujourd'hui."
         highlights={[
           { label: 'Encaissé aujourd’hui', value: d ? <CountUp value={d.paymentsTodayAmount} format={formatMoney} /> : '…' },
-          { label: 'À encaisser', value: <CountUp value={collectable.length} /> },
+          {
+            label: 'À encaisser',
+            value: <CountUp value={collectable.length} />,
+            onClick: () => document.getElementById('a-faire')?.scrollIntoView({ behavior: 'smooth' }),
+          },
         ]}
         actions={
           <button type="button" className="btn btn-hero" onClick={() => document.getElementById('a-faire')?.scrollIntoView({ behavior: 'smooth' })}>

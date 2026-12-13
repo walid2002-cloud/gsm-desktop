@@ -1,5 +1,5 @@
 import React from 'react';
-import { Sparkles } from 'lucide-react';
+import { ArrowUpRight, Sparkles } from 'lucide-react';
 import { useAuth } from '../../auth/AuthContext';
 import { useI18n } from '../../i18n/LanguageContext';
 
@@ -38,12 +38,21 @@ export default function DashboardHero({ subtitle, highlights = [], actions = nul
       </div>
       {highlights.length > 0 && (
         <div className="dash-hero-highlights">
-          {highlights.map((h) => (
-            <div key={h.label} className="dash-hero-kpi">
-              <span>{h.label}</span>
-              <strong>{h.value}</strong>
-            </div>
-          ))}
+          {highlights.map((h) =>
+            h.onClick ? (
+              <button key={h.label} type="button" className="dash-hero-kpi is-link allow-readonly" onClick={h.onClick}>
+                <span>
+                  {h.label} <ArrowUpRight size={13} aria-hidden="true" />
+                </span>
+                <strong>{h.value}</strong>
+              </button>
+            ) : (
+              <div key={h.label} className="dash-hero-kpi">
+                <span>{h.label}</span>
+                <strong>{h.value}</strong>
+              </div>
+            )
+          )}
         </div>
       )}
     </section>
