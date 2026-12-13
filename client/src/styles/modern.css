@@ -3153,3 +3153,77 @@ button.class-card-v2 {
 .charges-main .kpi-row {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
+
+/* ==========================================================
+ * Performance (Safari / ordinateurs modestes)
+ * Les flous en direct (backdrop-filter, filter: blur animé) et les
+ * animations sur chaque ligne de tableau coûtent cher au défilement.
+ * ========================================================== */
+.main-top {
+  background: #f6f5f9;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+.modal-overlay {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  background: rgba(22, 12, 36, 0.55);
+}
+
+.modal-header {
+  backdrop-filter: none;
+  background: #fff;
+}
+
+.dash-hero-glow {
+  animation: none;
+  filter: none;
+  opacity: 0.55;
+  background: radial-gradient(circle, rgba(192, 132, 252, 0.9) 0%, rgba(192, 132, 252, 0) 70%);
+}
+
+.dash-hero-glow.g2 {
+  background: radial-gradient(circle, rgba(244, 114, 182, 0.7) 0%, rgba(244, 114, 182, 0) 70%);
+}
+
+.dash-hero-date,
+.dash-hero-kpi,
+.btn.btn-hero-ghost,
+.mobile-topbar,
+.mobile-backdrop {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+.login-hero-orb {
+  filter: none;
+}
+
+/* Pas d'animation ligne par ligne dans les longues listes */
+.table tbody tr {
+  animation: none;
+}
+
+/* Le contenu des cartes ne se recalcule pas hors écran */
+.table-card,
+.salary-grid,
+.class-cards {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 600px;
+}
+
+.page-content {
+  animation-duration: 0.18s;
+}
+
+.page-loading {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.page-loading .skeleton {
+  display: block;
+  border-radius: 16px;
+}

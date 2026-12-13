@@ -5,24 +5,28 @@ import Login from './pages/Login';
 import ForceChangePassword from './pages/ForceChangePassword';
 import Shell from './layouts/Shell';
 import SecDashboard from './pages/secretary/Dashboard';
-import SecStudents from './pages/secretary/Students';
-import SecPayments from './pages/secretary/Payments';
-import SecAlerts from './pages/secretary/Alerts';
-import SecCallList from './pages/secretary/CallListPage';
-import SecReceipts from './pages/secretary/Receipts';
 import AdmDashboard from './pages/admin/Dashboard';
-import AdmTeachers from './pages/admin/Teachers';
-import AdmStudents from './pages/admin/Students';
-import AdmClassAnalytics from './pages/admin/ClassAnalytics';
-import AdmSettings from './pages/admin/Settings';
-import AdmFinances from './pages/admin/Finances';
-import AdmLateStudents from './pages/admin/LateStudents';
-import AdmTeachersPayrollPage from './pages/admin/TeachersPayrollPage';
-import SalairesPage from './pages/admin/SalairesPage';
-import ChargesPage from './pages/shared/ChargesPage';
-import ProfsSuiviPage from './pages/shared/ProfsSuiviPage';
-import AbsencesPage from './pages/shared/AbsencesPage';
 import { useI18n } from './i18n/LanguageContext';
+
+import { pageLoaders } from './pageLoaders';
+const SecStudents = React.lazy(pageLoaders.SecStudents);
+const SecPayments = React.lazy(pageLoaders.SecPayments);
+const SecAlerts = React.lazy(pageLoaders.SecAlerts);
+const SecCallList = React.lazy(pageLoaders.SecCallList);
+const SecReceipts = React.lazy(pageLoaders.SecReceipts);
+const AdmTeachers = React.lazy(pageLoaders.AdmTeachers);
+const AdmStudents = React.lazy(pageLoaders.AdmStudents);
+const AdmClassAnalytics = React.lazy(pageLoaders.AdmClassAnalytics);
+const AdmSettings = React.lazy(pageLoaders.AdmSettings);
+const AdmFinances = React.lazy(pageLoaders.AdmFinances);
+const AdmLateStudents = React.lazy(pageLoaders.AdmLateStudents);
+const AdmTeachersPayrollPage = React.lazy(pageLoaders.AdmTeachersPayrollPage);
+const SalairesPage = React.lazy(pageLoaders.SalairesPage);
+const ChargesPage = React.lazy(pageLoaders.ChargesPage);
+const ProfsSuiviPage = React.lazy(pageLoaders.ProfsSuiviPage);
+const AbsencesPage = React.lazy(pageLoaders.AbsencesPage);
+
+
 
 function homeFor(role) {
   return role === 'SECRETAIRE' ? '/sec' : '/adm';

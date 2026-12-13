@@ -1,4 +1,5 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useState } from 'react';
+import { prefetchPages } from '../pageLoaders';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
   Bell,
@@ -77,6 +78,10 @@ export default function AdminShell({ links, title, subtitle, variant }) {
   useEffect(() => {
     loadAlertCount();
   }, [loadAlertCount]);
+
+  useEffect(() => {
+    prefetchPages();
+  }, []);
 
   useLivePolling(loadAlertCount, 60000);
 
@@ -184,7 +189,17 @@ export default function AdminShell({ links, title, subtitle, variant }) {
           </div>
         </div>
         <div className="page-content">
-          <Outlet />
+          <Suspense
+            fallback={
+              <div className="page-loading" aria-busy="true">
+                <span className="skeleton" style={{ width: '38%', height: 28 }} />
+                <span className="skeleton" style={{ width: '100%', height: 120 }} />
+                <span className="skeleton" style={{ width: '100%', height: 260 }} />
+              </div>
+            }
+          >
+            <Outlet />
+          </Suspense>
         </div>
       </main>
     </div>

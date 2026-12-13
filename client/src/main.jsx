@@ -11,6 +11,10 @@ import '@fontsource/cairo/600.css';
 import '@fontsource/cairo/700.css';
 import './styles/global.css';
 import './styles/modern.css';
+import { isSupabaseMode } from './lib/supabase';
+
+// Préchargement du module Supabase en parallèle du premier affichage.
+if (isSupabaseMode) import('./api/supabaseApi');
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>

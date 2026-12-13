@@ -972,7 +972,8 @@ export async function supabaseApi(path, options = {}) {
   if (pathname === '/dashboard/by-level') {
     const user = await meRole();
     if (user.role !== 'ADMIN') errFrom({ message: 'Réservé aux administrateurs', code: '42501' });
-    const fin = await adminFinance(query.month);
+    // Même mois que l'accueil → une seule requête partagée (cache).
+    const fin = await adminFinance(query.month || new Date().toISOString().slice(0, 7));
     const levels = fin.levels || [];
     const students = (fin.students || []).filter((s) => s.status === 'active');
     const payments = fin.payments || [];

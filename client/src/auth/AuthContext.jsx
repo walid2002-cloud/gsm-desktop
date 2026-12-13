@@ -4,9 +4,30 @@ import { isSupabaseMode, supabase } from '../lib/supabase';
 
 const AuthContext = createContext(null);
 
+const USER_CACHE_KEY = 'gsm_user_cache';
+
+function readCachedUser() {
+  try {
+    const raw = localStorage.getItem(USER_CACHE_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
 export function AuthProvider({ children }) {
-  const [user, setUser] = useState(null);
-  const [loading, setLoading] = useState(true);
+  // Ouverture instantanée : on reprend le dernier utilisateur connu, puis on le vérifie en arrière-plan.
+  const [user, setUser] = useState(() => (isSupabaseMode ? readCachedUser() : null));
+  const [loading, setLoading] = useState(() => !(isSupabaseMode && readCachedUser()));
+
+  useEffect(() => {
+    try {
+      if (user) localStorage.setItem(USER_CACHE_KEY, JSON.stringify(user));
+      else localStorage.removeItem(USER_CACHE_KEY);
+    } catch {
+      /* stockage indisponible */
+    }
+  }, [user]);
 
   useEffect(() => {
     let cancelled = false;
