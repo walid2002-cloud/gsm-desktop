@@ -121,6 +121,9 @@ export default function AdminShell({ links, title, subtitle, variant }) {
         </button>
         <Logo size={28} />
         <span className="mobile-topbar-title">{title}</span>
+        <button type="button" className="mobile-logout-btn allow-readonly" onClick={doLogout} aria-label={t('logout')} title={t('logout')}>
+          <LogOut size={18} />
+        </button>
       </header>
       {menuOpen && <div className="mobile-backdrop" onClick={() => setMenuOpen(false)} />}
       <aside className="sidebar">
