@@ -16,7 +16,9 @@ function check(name, cond, info = '') {
 }
 const near = (a, b) => Math.abs(Number(a) - Number(b)) < 0.011;
 
-const db = await makeDb({ exclude: ['20261216000001_billing_rules_v4.sql'] }); // migrations existantes uniquement (= prod actuelle)
+const PROD_STATE_WITHOUT_V3 = process.env.FROM_PROD === '1';
+const V3 = new URL('../migrations/20261210000001_gsm_v3_features.sql', import.meta.url).pathname;
+const db = await makeDb({ exclude: ['20261216000001_billing_rules_v4.sql', ...(PROD_STATE_WITHOUT_V3 ? ['20261210000001_gsm_v3_features.sql'] : [])] }); // = état actuel de la prod
 // --- Données « réelles » avant migration v4 (simulent l'historique de prod)
 await loginAs(db, 'ADMIN', 'Admin');
 await db.exec(`
@@ -47,7 +49,7 @@ const before = await snapshot();
 
 // --- Application de la migration v4 (2 fois : doit être réexécutable)
 const fs = await import('fs');
-const sql = fs.readFileSync(MIG4, 'utf8');
+const sql = (PROD_STATE_WITHOUT_V3 ? fs.readFileSync(V3, 'utf8') + '\n' : '') + fs.readFileSync(MIG4, 'utf8');
 await db.exec(sql);
 await db.exec(sql);
 const afterMig = await snapshot();
