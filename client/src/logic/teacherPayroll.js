@@ -100,7 +100,7 @@ export function teacherPayrollSynthesis(periodStart, periodEnd, filters = {}, ct
     if (!enrollmentPayable(sub, studentsById)) continue;
 
     const ssRows = subscriptionSubjectsBySubId[pay.subscription_id] || [];
-    const parts = breakdownPaidAmountForSubscription(ssRows, sub.total_price, pay.amount);
+    const parts = breakdownPaidAmountForSubscription(ssRows, sub.total_price, pay.amount, pay.allocated_subject_id);
 
     const lineBySub = new Map(
       ssRows.map((l) => [
@@ -209,7 +209,7 @@ export function teacherPayrollDetailLines(teacherId, subjectId, levelId, periodS
     if (!enrollmentPayable(sub, studentsById) || Number(sub.level_id) !== Number(levelId)) continue;
 
     const ssRows = subscriptionSubjectsBySubId[pay.subscription_id] || [];
-    const parts = breakdownPaidAmountForSubscription(ssRows, sub.total_price, pay.amount);
+    const parts = breakdownPaidAmountForSubscription(ssRows, sub.total_price, pay.amount, pay.allocated_subject_id);
     const stu = studentsById[sub.student_id];
 
     for (const part of parts) {
@@ -406,7 +406,7 @@ export function buildSalaryBoard(monthStr, ctx = {}) {
       });
       continue;
     }
-    const parts = breakdownPaidAmountForSubscription(ssRows, sub.total_price, pay.amount);
+    const parts = breakdownPaidAmountForSubscription(ssRows, sub.total_price, pay.amount, pay.allocated_subject_id);
     ssRows.forEach((row, index) => {
       const part = parts[index];
       const subject = subjectName[Number(row.subject_id)] || 'Matière';

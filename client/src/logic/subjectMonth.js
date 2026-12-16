@@ -60,7 +60,7 @@ export function buildLevelSubjectBreakdown({ levelId, month, fin, levelSubjects,
       const teacherId = Number(assign?.teacher_id || line.teacher_id) || null;
       for (const pay of payments) {
         if (Number(pay.subscription_id) !== Number(sub.id)) continue;
-        const parts = breakdownPaidAmountForSubscription(lines, sub.total_price, pay.amount);
+        const parts = breakdownPaidAmountForSubscription(lines, sub.total_price, pay.amount, pay.allocated_subject_id);
         const part = parts.find((p) => Number(p.subject_id) === subjectId);
         if (!part) continue;
         collected += Number(part.per_subject_pool || 0);

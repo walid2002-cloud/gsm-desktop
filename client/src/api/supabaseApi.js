@@ -247,13 +247,28 @@ function loadFollowUp() {
   return cached('followUp', 15000, loadFollowUpFresh);
 }
 
+// Ajouts de matières planifiés « à partir du mois prochain » : appliqués une fois par session
+// dès que leur mois est arrivé (la base ignore ceux qui ne sont pas encore dus).
+let scheduledChangesApplied = false;
+async function applyDueScheduledChanges() {
+  if (scheduledChangesApplied) return;
+  scheduledChangesApplied = true;
+  try {
+    const { data } = await supabase.rpc('gsm_apply_scheduled_changes', { p_subscription_id: null });
+    if (Number(data) > 0) clearApiCache();
+  } catch {
+    /* migration absente ou compte en lecture seule : sans effet */
+  }
+}
+
 async function loadFollowUpFresh() {
+  await applyDueScheduledChanges();
   const today = todayStr();
   const [{ data: subs, error: subErr }, { data: students, error: stErr }, { data: levels, error: lvErr }, { data: payments, error: payErr }, { data: logs, error: logErr }] =
     await Promise.all([
       supabase
         .from('subscriptions')
-        .select('id, student_id, level_id, total_price, start_date, due_date, status, payment_status, billing_rule, first_payment_override, billing_period_start')
+        .select('id, student_id, level_id, total_price, start_date, due_date, status, payment_status, billing_rule, first_payment_override, billing_period_start, month_expected')
         .eq('status', 'active'),
       supabase.from('students').select('id, full_name, student_phone, parent_phone, status, continuation_status, level_id'),
       supabase.from('levels').select('id, name'),

@@ -6,8 +6,10 @@ export const LATE_DEACTIVATION_DAYS = 7;
 /** Un élève est à réclamer au-delà de ce nombre de jours (7 non, 8 oui). */
 export const CALL_LIST_AFTER_DAYS = 7;
 
-const FULL_MONTH_LAST_DAY = 15;
-const HALF_MONTH_LAST_DAY = 20;
+// Règles v4 (identiques à gsm_billing_rule côté base) :
+//   1 → 14 : 100 %   ·   15 → 25 : 50 %   ·   26 → fin : 1 mois = fin du mois + mois suivant
+export const FULL_MONTH_LAST_DAY = 14;
+export const HALF_MONTH_LAST_DAY = 25;
 
 function parseDate(dateStr) {
   const d = new Date(String(dateStr).slice(0, 10) + 'T12:00:00');
@@ -52,6 +54,9 @@ function monthOf(dateStr) {
 
 function ruleLabel(rule) {
   const labels = {
+    r1_full_month: 'Du 1er au 14 : mois complet (100 %)',
+    r2_half_month: 'Du 15 au 25 : demi-mois (50 %)',
+    r3_two_months: 'Du 26 à la fin du mois : 1 mois payé = fin du mois + mois suivant',
     cas1_full_month: 'Inscription du 1 au 15 — mois complet (100 %)',
     cas2_half_month: 'Inscription du 16 au 20 — demi-mois (50 %)',
     cas3_next_month: 'Inscription du 21 à la fin du mois — rien à payer, début le mois suivant',
@@ -60,44 +65,60 @@ function ruleLabel(rule) {
   return labels[rule] || rule;
 }
 
+/** Règle applicable à une date (ajout de matière ou inscription). */
+export function billingRuleFor(dateStr) {
+  const d = parseDate(dateStr);
+  const day = d.getDate();
+  const iso = formatDate(d);
+  const m = monthOf(iso);
+  if (day <= FULL_MONTH_LAST_DAY) {
+    return { rule: 'r1_full_month', factor: 1, label: ruleLabel('r1_full_month'), coveredMonths: [m], nextDueDate: firstOfNextMonth(iso) };
+  }
+  if (day <= HALF_MONTH_LAST_DAY) {
+    return { rule: 'r2_half_month', factor: 0.5, label: ruleLabel('r2_half_month'), coveredMonths: [m], nextDueDate: firstOfNextMonth(iso) };
+  }
+  return {
+    rule: 'r3_two_months',
+    factor: 1,
+    label: ruleLabel('r3_two_months'),
+    coveredMonths: [m, monthOf(firstOfNextMonth(iso))],
+    nextDueDate: firstOfMonthOffset(iso, 2),
+  };
+}
+
 export function computeFirstPayment(enrollmentDateStr, monthlyPrice, overrideAmount) {
   const monthly = roundMoney(monthlyPrice);
-  const d = parseDate(enrollmentDateStr);
-  const day = d.getDate();
-  const enrollment = formatDate(d);
-
-  let rule;
-  let amount;
-  let coveredMonth;
-
+  const enrollment = formatDate(parseDate(enrollmentDateStr));
+  const r = billingRuleFor(enrollment);
+  let rule = r.rule;
+  let amount = roundMoney(monthly * r.factor);
   if (overrideAmount != null && overrideAmount !== '') {
     rule = 'override';
     amount = roundMoney(Number(overrideAmount));
-    coveredMonth = monthOf(enrollment);
-  } else if (day <= FULL_MONTH_LAST_DAY) {
-    rule = 'cas1_full_month';
-    amount = monthly;
-    coveredMonth = monthOf(enrollment);
-  } else if (day <= HALF_MONTH_LAST_DAY) {
-    rule = 'cas2_half_month';
-    amount = roundMoney(monthly / 2);
-    coveredMonth = monthOf(enrollment);
-  } else {
-    rule = 'cas3_next_month';
-    amount = 0;
-    coveredMonth = monthOf(firstOfNextMonth(enrollment));
   }
-
   return {
     rule,
     ruleLabel: ruleLabel(rule),
     monthlyPrice: monthly,
     amountDueToday: amount,
-    nextDueDate: firstOfNextMonth(enrollment),
-    coveredMonth,
+    nextDueDate: r.nextDueDate,
+    coveredMonth: r.coveredMonths[0],
+    coveredMonths: r.coveredMonths,
     enrollmentDate: enrollment,
     daysInMonth: daysInMonth(enrollment),
   };
+}
+
+/** Montant attendu explicitement pour un mois (colonne month_expected), sinon null. */
+export function explicitMonthExpected(sub, monthStr) {
+  let map = sub?.month_expected;
+  if (typeof map === 'string') {
+    try { map = JSON.parse(map); } catch { map = null; }
+  }
+  const m = String(monthStr || '').slice(0, 7);
+  if (!map || !m || !(m in map)) return null;
+  const v = Number(map[m]);
+  return Number.isFinite(v) ? roundMoney(v) : null;
 }
 
 export function isFirstBillingPeriod(sub) {
@@ -115,9 +136,16 @@ export function isFirstBillingPeriod(sub) {
 
 export function expectedForCurrentPeriod(sub) {
   const monthly = roundMoney(sub?.total_price || 0);
+  const dueMonth = sub?.due_date ? String(sub.due_date).slice(0, 7) : null;
+  const explicit = dueMonth ? explicitMonthExpected(sub, dueMonth) : null;
+  if (explicit != null) return explicit;
+  // Premier mois explicite (règles v4) : due_date peut déjà être dans 2 mois
+  const startExplicit = sub?.start_date ? explicitMonthExpected(sub, monthOf(sub.start_date)) : null;
+  if (startExplicit != null && isFirstBillingPeriod(sub)) return startExplicit;
   if (!isFirstBillingPeriod(sub)) return monthly;
 
   switch (sub.billing_rule) {
+    case 'r2_half_month':
     case 'cas2_half_month':
       return roundMoney(monthly / 2);
     case 'cas3_next_month':
@@ -133,6 +161,8 @@ export function expectedForCurrentPeriod(sub) {
 
 export function expectedForViewedMonth(sub, monthStr) {
   const monthly = roundMoney(sub?.total_price || 0);
+  const explicit = explicitMonthExpected(sub, monthStr);
+  if (explicit != null) return explicit;
   const start = sub?.start_date || sub?.enrollment_date;
   if (!start) return monthly;
   const startMonth = monthOf(start);

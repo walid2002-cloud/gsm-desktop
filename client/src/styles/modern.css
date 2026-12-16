@@ -3364,3 +3364,8 @@ button.class-card-v2 {
     justify-content: flex-start;
   }
 }
+
+/* ===== Aperçu facturation (règles v4) ===== */
+.billing-preview{border:1px solid color-mix(in srgb,var(--primary,#4f46e5) 22%,transparent);background:color-mix(in srgb,var(--primary,#4f46e5) 4%,var(--card,#fff))}
+.billing-rule-pill{display:inline-block;font-size:12.5px;font-weight:600;padding:4px 10px;border-radius:999px;margin-bottom:10px;background:color-mix(in srgb,var(--primary,#4f46e5) 12%,transparent);color:var(--primary,#4f46e5)}
+.billing-remaining{margin-top:12px;padding-top:10px;border-top:1px dashed var(--border,#e5e7eb);font-size:15px;display:flex;justify-content:flex-end;gap:6px}

@@ -6,7 +6,6 @@ import { formatMoney } from '../../utils/format';
 import { levelsGroupedForSelect } from '../../utils/cycles';
 import {
   computeLevelChangeImpact,
-  computeSubjectAdditionSummary,
   formatMonthNameFr,
   nextMonthOf,
 } from '../../logic/studentEdit';
@@ -16,6 +15,15 @@ import {
   resolveFormulaSubjectIds,
 } from '../../logic/formulas';
 import StudentId from '../../components/ui/StudentId';
+
+function todayIso() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+function monthsLabel(list) {
+  return (list || []).map((m) => formatMonthNameFr(m)).join(' + ') || '—';
+}
 
 function makeIdempotencyKey(subId, subjectId, month) {
   return `addsubj-${subId}-${subjectId}-${month}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -59,7 +67,9 @@ export default function EditStudentModal({
   // Tab 2 : Ajouter une matière
   const [addSubjectId, setAddSubjectId] = useState('');
   const [effectiveMode, setEffectiveMode] = useState('this_month'); // 'this_month' | 'next_month'
-  const [addNewTotal, setAddNewTotal] = useState('');
+  const [addNewTotal, setAddNewTotal] = useState(''); // tarif personnalisé optionnel (sinon différence de pack)
+  const [addPreview, setAddPreview] = useState(null);
+  const [addPreviewErr, setAddPreviewErr] = useState(null);
   const [paymentMethod, setPaymentMethod] = useState('especes');
   const idempotencyKeyRef = useRef(null);
 
@@ -114,7 +124,7 @@ export default function EditStudentModal({
         if (sub) {
           setSelectedSubjectIds((sub.subject_lines || []).map((l) => Number(l.subject_id)));
           setEditedTotalPrice(String(sub.total_price ?? ''));
-          setAddNewTotal(String(sub.total_price ?? ''));
+          setAddNewTotal('');
           const detected = detectFormulaFromSubscription(
             sub,
             (sub.subject_lines || []).map((l) => l.subject_name)
@@ -159,16 +169,42 @@ export default function EditStudentModal({
     return pool.filter((s) => !existing.has(Number(s.id)));
   }, [currentSubjectIds, newLevelSubjects, allSubjects]);
 
-  const addSummary = useMemo(() => {
-    if (!activeSub) return null;
-    return computeSubjectAdditionSummary({
-      currentMonth: month,
-      effectiveMode,
-      currentTotal: activeSub.total_price,
-      alreadyPaidForCourses: activeSub.paid_amount,
-      newTotal: addNewTotal !== '' ? Number(addNewTotal) : activeSub.total_price,
-    });
-  }, [activeSub, month, effectiveMode, addNewTotal]);
+  // Aperçu calculé par la base (règles v4 : 1–14 = 100 %, 15–25 = 50 %, 26–fin = mois + mois suivant)
+  useEffect(() => {
+    if (!open || tab !== 'add_subject' || !activeSub || !addSubjectId) {
+      setAddPreview(null);
+      setAddPreviewErr(null);
+      return undefined;
+    }
+    let cancelled = false;
+    const t = setTimeout(() => {
+      api(`/subscriptions/${activeSub.id}/subject-change-preview`, {
+        method: 'POST',
+        body: {
+          subject_ids: [Number(addSubjectId)],
+          effective_date: todayIso(),
+          effective_mode: effectiveMode,
+          new_total_price: addNewTotal !== '' ? Number(addNewTotal) : null,
+        },
+      })
+        .then((pv) => {
+          if (!cancelled) {
+            setAddPreview(pv);
+            setAddPreviewErr(null);
+          }
+        })
+        .catch((e) => {
+          if (!cancelled) {
+            setAddPreview(null);
+            setAddPreviewErr(e.message || 'Calcul impossible.');
+          }
+        });
+    }, 250);
+    return () => {
+      cancelled = true;
+      clearTimeout(t);
+    };
+  }, [open, tab, activeSub, addSubjectId, effectiveMode, addNewTotal]);
 
   const formulaDue = useMemo(() => {
     if (!selectedFormula) return null;
@@ -229,7 +265,8 @@ export default function EditStudentModal({
   async function submitAddSubject(collectNow) {
     if (!activeSub) return setErr('Cet élève n’a pas encore d’inscription active.');
     if (!addSubjectId) return setErr('Choisissez la matière à ajouter.');
-    if (!addNewTotal || Number(addNewTotal) <= 0) return setErr('Indiquez le nouveau montant mensuel.');
+    if (addNewTotal !== '' && Number(addNewTotal) <= 0) return setErr('Tarif personnalisé invalide.');
+    if (!addPreview) return setErr(addPreviewErr || 'Calcul du supplément en cours…');
     if (busy) return;
 
     setErr(null);
@@ -244,12 +281,12 @@ export default function EditStudentModal({
       const res = await api(`/subscriptions/${activeSub.id}/add-subject`, {
         method: 'POST',
         body: {
-          subject_id: Number(addSubjectId),
-          new_total_price: Number(addNewTotal),
+          subject_ids: [Number(addSubjectId)],
+          effective_date: addPreview.effective_mode === 'next_month' ? todayIso() : addPreview.effective_date || todayIso(),
           effective_mode: effectiveMode,
-          effective_month: effectiveMode === 'next_month' ? nextMonth : month,
+          price_override: addNewTotal !== '' ? Number(addNewTotal) : null,
           collect_now: Boolean(collectNow),
-          collect_amount: collectNow ? Number(addSummary?.collectNowAmount || 0) : 0,
+          collect_amount: collectNow ? Number(addPreview.remaining || 0) : null,
           payment_method: paymentMethod,
           idempotency_key: collectNow ? idempotencyKeyRef.current : null,
         },
@@ -259,7 +296,7 @@ export default function EditStudentModal({
         effectiveMode === 'next_month'
           ? `Matière planifiée pour ${formatMonthNameFr(nextMonth)}. Mois courant intact.`
           : collectNow
-          ? `Matière ajoutée et ${formatMoney(addSummary?.collectNowAmount)} encaissé${res?.receipt_number ? ` (reçu ${res.receipt_number})` : ''}.`
+          ? `Matière ajoutée et ${formatMoney(res?.collected ?? addPreview.remaining)} encaissé${res?.receipt_number ? ` (reçu ${res.receipt_number})` : ''}.`
           : 'Matière ajoutée avec solde restant.';
       await onSuccess?.(message);
       onClose();
@@ -461,8 +498,8 @@ export default function EditStudentModal({
           ) : (
             <>
               <p className="muted" style={{ marginTop: 0 }}>
-                Matières actuelles : <strong>{currentSubjectNames.join(', ') || '—'}</strong> · Déjà encaissé pour les
-                cours : <strong>{formatMoney(activeSub.paid_amount)}</strong> / {formatMoney(activeSub.total_price)}
+                Matières actuelles : <strong>{currentSubjectNames.join(', ') || '—'}</strong> · Tarif mensuel actuel :{' '}
+                <strong>{formatMoney(activeSub.total_price)}</strong>
               </p>
 
               <div className="field">
@@ -498,34 +535,56 @@ export default function EditStudentModal({
                   </select>
                 </div>
                 <div className="field">
-                  <label>Nouveau montant mensuel total (DH) *</label>
+                  <label>Tarif mensuel personnalisé (optionnel)</label>
                   <input
                     type="number"
                     min="0"
                     step="1"
+                    placeholder="Vide = tarif des packs"
                     value={addNewTotal}
                     onChange={(e) => setAddNewTotal(e.target.value)}
                   />
                 </div>
               </div>
 
-              {addSummary && effectiveMode === 'this_month' && (
-                <div className="card" style={{ padding: 12, marginBottom: 12 }}>
-                  <div className="grid cols-3">
+              {addPreviewErr && <div className="alert error" style={{ marginBottom: 12 }}>{addPreviewErr}</div>}
+
+              {addPreview && effectiveMode === 'this_month' && (
+                <div className="card billing-preview" style={{ padding: 12, marginBottom: 12 }}>
+                  <div className="billing-rule-pill">{addPreview.rule_label}</div>
+                  <div className="grid cols-3" style={{ rowGap: 10 }}>
                     <div>
-                      <span className="muted">Nouveau total dû</span>
-                      <div><strong>{formatMoney(addSummary.newTotalDue)}</strong></div>
+                      <span className="muted">Date d’effet</span>
+                      <div><strong>{String(addPreview.effective_date).split('-').reverse().join('/')}</strong></div>
                     </div>
                     <div>
-                      <span className="muted">Déjà encaissé (cours)</span>
-                      <div><strong>{formatMoney(addSummary.alreadyPaid)}</strong></div>
+                      <span className="muted">Tarif mensuel normal</span>
+                      <div>
+                        <strong>{formatMoney(addPreview.new_total)}</strong>
+                        <span className="muted"> (avant {formatMoney(addPreview.current_total)})</span>
+                      </div>
                     </div>
                     <div>
-                      <span className="muted">Reste à payer</span>
-                      <div><strong>{formatMoney(addSummary.remainingToPay)}</strong></div>
+                      <span className="muted">Supplément mensuel</span>
+                      <div><strong>{formatMoney(addPreview.monthly_supplement)}</strong></div>
+                    </div>
+                    <div>
+                      <span className="muted">Déjà payé ce mois</span>
+                      <div><strong>{formatMoney(addPreview.already_paid)}</strong></div>
+                    </div>
+                    <div>
+                      <span className="muted">Supplément à encaisser</span>
+                      <div><strong>{formatMoney(addPreview.supplement_now)}</strong></div>
+                    </div>
+                    <div>
+                      <span className="muted">Mois couverts</span>
+                      <div><strong>{monthsLabel(addPreview.covered_months)}</strong></div>
                     </div>
                   </div>
-                  {addSummary.canCollectNow && (
+                  <div className="billing-remaining">
+                    Reste à payer : <strong>{formatMoney(addPreview.remaining)}</strong>
+                  </div>
+                  {Number(addPreview.remaining) > 0 && (
                     <div className="field" style={{ marginTop: 10, marginBottom: 0 }}>
                       <label>Mode de règlement (si encaissement immédiat)</label>
                       <select value={paymentMethod} onChange={(e) => setPaymentMethod(e.target.value)}>
@@ -538,11 +597,13 @@ export default function EditStudentModal({
                 </div>
               )}
 
-              {addSummary && effectiveMode === 'next_month' && (
+              {addPreview && effectiveMode === 'next_month' && (
                 <div className="card" style={{ padding: 12, marginBottom: 12 }}>
-                  <strong>Effet : {addSummary.effectiveMonthLabel}</strong>
+                  <strong>Effet : {formatMonthNameFr(addPreview.effective_month)}</strong>
                   <p className="muted" style={{ margin: '4px 0 0' }}>
-                    Le tarif, les paiements et les reçus de {formatMonthNameFr(month)} restent intacts.
+                    Rien à payer ce mois-ci. Nouveau tarif mensuel à partir de {formatMonthNameFr(addPreview.effective_month)} :{' '}
+                    <strong>{formatMoney(addPreview.new_total)}</strong>. Le tarif, les paiements et les reçus de{' '}
+                    {formatMonthNameFr(month)} restent intacts.
                   </p>
                 </div>
               )}
@@ -572,19 +633,19 @@ export default function EditStudentModal({
                     <button
                       type="button"
                       className="btn secondary"
-                      disabled={busy || !addSubjectId}
+                      disabled={busy || !addSubjectId || !addPreview}
                       onClick={() => submitAddSubject(false)}
                     >
-                      Enregistrer avec solde restant
+                      {Number(addPreview?.remaining) > 0 ? 'Enregistrer avec solde restant' : 'Enregistrer'}
                     </button>
-                    {addSummary?.canCollectNow && (
+                    {Number(addPreview?.remaining) > 0 && (
                       <button
                         type="button"
                         className="btn"
                         disabled={busy || !addSubjectId}
                         onClick={() => submitAddSubject(true)}
                       >
-                        {busy ? 'Encaissement…' : addSummary.collectButtonLabel}
+                        {busy ? 'Encaissement…' : `Encaisser ${formatMoney(addPreview.remaining)}`}
                       </button>
                     )}
                   </>

@@ -5,6 +5,7 @@ import { formatDateFr } from '../../utils/whatsapp';
 import { useDataRefresh } from '../../context/DataRefreshContext';
 import { formatMoney } from '../../utils/format';
 import { computeFormulaDue, resolveFormulaSubjectIds } from '../../logic/formulas';
+import { coveredMonthsLabel } from '../../logic/studentEdit';
 
 export default function EnrollmentModal({
   open,
@@ -225,7 +226,9 @@ export default function EnrollmentModal({
         {preview && !isEdit && (
           <div className="card preview-box">
             <p><strong>Prix mensuel :</strong> {formatMoney(monthlyPrice)}</p>
+            {preview.ruleLabel && <p><strong>Règle appliquée :</strong> {preview.ruleLabel}</p>}
             <p><strong>À payer aujourd'hui :</strong> {formatMoney(preview.amountDueToday)}</p>
+            <p><strong>Mois couverts :</strong> {coveredMonthsLabel(preview)}</p>
             <p><strong>Prochaine échéance :</strong> {formatDateFr(preview.nextDueDate)}</p>
           </div>
         )}
