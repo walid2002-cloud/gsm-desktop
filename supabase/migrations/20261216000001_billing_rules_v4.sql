@@ -920,3 +920,6 @@ BEGIN
     NULL, p_collect_now, NULL, p_payment_method, p_idempotency_key);
 END;
 $$;
+
+-- 14. Lecture des nouvelles colonnes (la table subscriptions est lisible colonne par colonne)
+GRANT SELECT (month_expected, formula_code) ON public.subscriptions TO authenticated;
