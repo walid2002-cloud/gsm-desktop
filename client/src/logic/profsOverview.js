@@ -125,7 +125,9 @@ export function buildProfsOverview({
     if (!lines.length) continue;
 
     // Déterminer si l'élève est payé pour ce mois (paiement de cours encaissé ce mois OU due_date > fin du mois)
-    const isPaidThisMonth = paidThisMonthByStudent.has(studentId);
+    // Mois déjà réglé à l'avance (ex. inscription du 26 au 31 : fin du mois + mois suivant)
+    const coveredInAdvance = !!sub.due_date && String(sub.due_date).slice(0, 7) > m;
+    const isPaidThisMonth = paidThisMonthByStudent.has(studentId) || coveredInAdvance;
     const paidPrev = paidPrevMonthByStudent.has(studentId);
     const enrollMonth = String(student.enrollment_date || sub.start_date || '').slice(0, 7);
     let prevStatus = 'unpaid_prev';

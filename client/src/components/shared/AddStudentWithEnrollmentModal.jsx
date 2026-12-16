@@ -7,6 +7,7 @@ import { printReceipt } from '../../utils/receiptPrint';
 import { useDataRefresh } from '../../context/DataRefreshContext';
 import { isIndependentLevel, levelsGroupedForSelect } from '../../utils/cycles';
 import { computeFormulaDue, resolveFormulaSubjectIds } from '../../logic/formulas';
+import { coveredMonthsLabel } from '../../logic/studentEdit';
 
 function emptyForm() {
   return {
@@ -452,7 +453,9 @@ export default function AddStudentWithEnrollmentModal({
             <p>Matières : {subjectNames.join(', ')}</p>
             <p>Prix mensuel : <strong>{Math.round(Number(form.monthly_price))} DH</strong></p>
             <hr className="preview-divider" />
+            {preview.ruleLabel && <p className="muted">{preview.ruleLabel}</p>}
             <p>À encaisser maintenant : <strong>{Math.round(Number(preview.amountDueToday) || 0)} DH</strong></p>
+            <p>Mois couverts : <strong>{coveredMonthsLabel(preview)}</strong></p>
             <p>Prochaine échéance : <strong>{formatDateFr(preview.nextDueDate)}</strong></p>
             <p className="muted field-hint">Ce montant sera enregistré automatiquement à la validation.</p>
           </div>

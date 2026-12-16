@@ -1,4 +1,5 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useState } from 'react';
+import { prefetchPages } from '../pageLoaders';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
   Bell,
@@ -78,6 +79,10 @@ export default function AdminShell({ links, title, subtitle, variant }) {
     loadAlertCount();
   }, [loadAlertCount]);
 
+  useEffect(() => {
+    prefetchPages();
+  }, []);
+
   useLivePolling(loadAlertCount, 60000);
 
   usePaymentRefresh(loadAlertCount);
@@ -116,6 +121,9 @@ export default function AdminShell({ links, title, subtitle, variant }) {
         </button>
         <Logo size={28} />
         <span className="mobile-topbar-title">{title}</span>
+        <button type="button" className="mobile-logout-btn allow-readonly" onClick={doLogout} aria-label={t('logout')} title={t('logout')}>
+          <LogOut size={18} />
+        </button>
       </header>
       {menuOpen && <div className="mobile-backdrop" onClick={() => setMenuOpen(false)} />}
       <aside className="sidebar">
@@ -184,7 +192,17 @@ export default function AdminShell({ links, title, subtitle, variant }) {
           </div>
         </div>
         <div className="page-content">
-          <Outlet />
+          <Suspense
+            fallback={
+              <div className="page-loading" aria-busy="true">
+                <span className="skeleton" style={{ width: '38%', height: 28 }} />
+                <span className="skeleton" style={{ width: '100%', height: 120 }} />
+                <span className="skeleton" style={{ width: '100%', height: 260 }} />
+              </div>
+            }
+          >
+            <Outlet />
+          </Suspense>
         </div>
       </main>
     </div>

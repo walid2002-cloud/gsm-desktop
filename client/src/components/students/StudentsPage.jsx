@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../../api/client';
+import { coveredMonthsLabel } from '../../logic/studentEdit';
 
 const PAY_LABEL = {
   paye: 'Payé',
@@ -496,6 +497,7 @@ export default function StudentsPage({ role }) {
                   <div><span className="muted">Prix mensuel</span><br />{paymentPreview.monthlyPrice} DH</div>
                   <div><span className="muted">Règle appliquée</span><br />{paymentPreview.ruleLabel}</div>
                   <div><span className="muted">Montant à encaisser</span><br /><strong>{paymentPreview.amountDueToday} DH</strong></div>
+                  <div><span className="muted">Mois couverts</span><br />{coveredMonthsLabel(paymentPreview)}</div>
                   <div><span className="muted">Prochaine échéance</span><br />{paymentPreview.nextDueDate}</div>
                 </div>
               </div>

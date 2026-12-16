@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { api } from '../../api/client';
 import Modal, { Toast } from '../../components/shared/Modal';
 import { PAY_LABEL, badgeClassForPayment } from '../../components/shared/constants';
+import { coveredMonthsLabel } from '../../logic/studentEdit';
 
 const emptyForm = () => ({
   student_id: '',
@@ -319,6 +320,7 @@ export default function SecSubscriptions() {
                   <div><span className="muted">Prix mensuel</span> <strong>{preview.monthlyPrice} DH</strong></div>
                   <div><span className="muted">Règle appliquée</span> {preview.ruleLabel}</div>
                   <div><span className="muted">Montant à encaisser aujourd'hui</span> <strong className="text-primary">{preview.amountDueToday} DH</strong></div>
+                  <div><span className="muted">Mois couverts</span> {coveredMonthsLabel(preview)}</div>
                   <div><span className="muted">Prochaine échéance</span> {preview.nextDueDate}</div>
                 </div>
               </div>

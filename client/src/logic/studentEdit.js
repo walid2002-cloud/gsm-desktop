@@ -122,3 +122,9 @@ export function parseAmountExpression(input) {
   }
   return roundMoney(sum);
 }
+
+/** « Décembre 2026 + Janvier 2027 » à partir de l'aperçu de facturation. */
+export function coveredMonthsLabel(preview) {
+  const list = preview?.coveredMonths || (preview?.coveredMonth ? [preview.coveredMonth] : []);
+  return list.map((m) => formatMonthNameFr(m)).join(' + ') || '—';
+}

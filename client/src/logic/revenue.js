@@ -3,13 +3,24 @@
  * @param {object[]} subscriptionSubjectsRows lignes subscription_subjects (+ total_price optionnel sur la première)
  * @param {number} subscriptionTotalPrice prix mensuel de l'abonnement
  * @param {number} paidAmount montant du paiement
+ * @param {number|null} allocatedSubjectId paiement d'un supplément de matière : 100 % sur cette matière
  */
 export function breakdownPaidAmountForSubscription(
   subscriptionSubjectsRows,
   subscriptionTotalPrice,
-  paidAmount
+  paidAmount,
+  allocatedSubjectId = null
 ) {
-  const subs = subscriptionSubjectsRows || [];
+  const all = subscriptionSubjectsRows || [];
+  const target = allocatedSubjectId != null
+    ? all.filter((s) => Number(s.subject_id) === Number(allocatedSubjectId))
+    : [];
+  if (target.length) {
+    // Supplément d'une matière ajoutée : ventilé sur cette seule matière, au prorata de son tarif
+    const line = target[0];
+    return breakdownPaidAmountForSubscription(target, Number(line.subject_amount || 0) || Number(paidAmount), paidAmount);
+  }
+  const subs = all;
   const n = subs.length;
   if (!n) return [];
 

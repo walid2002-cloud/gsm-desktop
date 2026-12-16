@@ -234,30 +234,42 @@ export async function handleSupabaseApiV3({
     return { ok: true };
   }
 
+  // —— Ajout matière / changement de pack : aperçu calculé par la base (règles v4) ——
+  if (parts[0] === 'subscriptions' && /^\d+$/.test(parts[1] || '') && parts[2] === 'subject-change-preview' && method === 'POST') {
+    const { data, error } = await supabase.rpc('gsm_preview_subject_change', {
+      p_subscription_id: Number(parts[1]),
+      p_add_subject_ids: (body.subject_ids || (body.subject_id ? [body.subject_id] : [])).map(Number),
+      p_effective_date: body.effective_date || null,
+      p_mode: body.effective_mode === 'next_month' ? 'next_month' : 'this_month',
+      p_new_total_price: body.new_total_price != null && body.new_total_price !== '' ? roundMoney(Number(body.new_total_price)) : null,
+    });
+    if (error) {
+      if (isMissingRelationOrFn(error)) errFrom({ message: 'Migration SQL « règles de facturation v4 » requise.' });
+      errFrom(error);
+    }
+    return data;
+  }
+
   // —— Ajout matière : Ce mois-ci (atomique + idempotent) ou Le mois prochain ——
+  // Les montants sont recalculés côté base : l'interface ne peut pas les imposer.
   if (parts[0] === 'subscriptions' && /^\d+$/.test(parts[1] || '') && parts[2] === 'add-subject' && method === 'POST') {
     const subId = Number(parts[1]);
     const user = await meRole();
     if (user.role === 'ASSOCIE') errFrom({ message: 'Compte associé : lecture seule', code: '42501' });
 
-    const { data, error } = await supabase.rpc('gsm_add_subject_and_pay', {
+    const { data, error } = await supabase.rpc('gsm_apply_subject_change', {
       p_subscription_id: subId,
-      p_subject_id: Number(body.subject_id),
-      p_new_total_price: roundMoney(Number(body.new_total_price)),
-      p_effective_mode: body.effective_mode || 'this_month',
-      p_effective_month: body.effective_month || null,
+      p_add_subject_ids: (body.subject_ids || (body.subject_id ? [body.subject_id] : [])).map(Number),
+      p_effective_date: body.effective_date || null,
+      p_mode: body.effective_mode === 'next_month' ? 'next_month' : 'this_month',
+      p_new_total_price: body.price_override != null && body.price_override !== '' ? roundMoney(Number(body.price_override)) : null,
       p_collect_now: Boolean(body.collect_now),
-      p_collect_amount: roundMoney(Number(body.collect_amount || 0)),
+      p_collect_amount: body.collect_amount != null && body.collect_amount !== '' ? roundMoney(Number(body.collect_amount)) : null,
       p_payment_method: body.payment_method || 'especes',
       p_idempotency_key: body.idempotency_key || null,
     });
     if (error) {
-      if (isMissingRelationOrFn(error)) {
-        errFrom({
-          message:
-            'Migration SQL v3 requise pour l’ajout atomique / planifié (exécutez 20261210000001_gsm_v3_features.sql dans Supabase).',
-        });
-      }
+      if (isMissingRelationOrFn(error)) errFrom({ message: 'Migration SQL « règles de facturation v4 » requise.' });
       errFrom(error);
     }
     return data;
