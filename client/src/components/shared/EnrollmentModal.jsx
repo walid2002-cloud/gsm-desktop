@@ -4,7 +4,7 @@ import { api } from '../../api/client';
 import { formatDateFr } from '../../utils/whatsapp';
 import { useDataRefresh } from '../../context/DataRefreshContext';
 import { formatMoney } from '../../utils/format';
-import { computeFormulaDue, resolveFormulaSubjectIds } from '../../logic/formulas';
+import { computeFormulaDue, findSharedPrimCommLevel, priceForSubjectIds, resolveFormulaSubjectIds } from '../../logic/formulas';
 import { coveredMonthsLabel } from '../../logic/studentEdit';
 
 export default function EnrollmentModal({
@@ -18,6 +18,7 @@ export default function EnrollmentModal({
 }) {
   const [subjects, setSubjects] = useState([]);
   const [allSubjects, setAllSubjects] = useState([]);
+  const [levels, setLevels] = useState([]);
   const [formulaCatalog, setFormulaCatalog] = useState([]);
   const [formulaSettings, setFormulaSettings] = useState({});
   const [selectedFormula, setSelectedFormula] = useState('');
@@ -34,11 +35,31 @@ export default function EnrollmentModal({
   useEffect(() => {
     if (!open || !student?.level_id) return;
     api('/subjects/by-level/' + student.level_id)
-      .then((r) => setSubjects(r.subjects || []))
+      .then((r) => {
+        const list = r.subjects || [];
+        api('/subjects')
+          .then((all) => {
+            const ids = new Set([
+              ...resolveFormulaSubjectIds('primaire_seul', all.subjects || []),
+              ...resolveFormulaSubjectIds('communication_seule', all.subjects || []),
+            ]);
+            const merged = [...list];
+            for (const subject of all.subjects || []) {
+              if (ids.has(Number(subject.id)) && !merged.some((row) => Number(row.id) === Number(subject.id))) {
+                merged.push(subject);
+              }
+            }
+            setSubjects(merged);
+          })
+          .catch(() => setSubjects(list));
+      })
       .catch(() => setSubjects([]));
     api('/subjects')
       .then((r) => setAllSubjects(r.subjects || []))
       .catch(() => setAllSubjects([]));
+    api('/levels')
+      .then((r) => setLevels(r.levels || r || []))
+      .catch(() => setLevels([]));
     api('/settings/formulas')
       .then((r) => {
         setFormulaCatalog(r.formulas || []);
@@ -112,7 +133,10 @@ export default function EnrollmentModal({
     const set = new Set(subjectIds);
     if (set.has(id)) set.delete(id);
     else set.add(id);
-    setSubjectIds([...set]);
+    const next = [...set];
+    setSubjectIds(next);
+    const priced = priceForSubjectIds(next, allSubjects, formulaSettings);
+    if (priced.configured) setMonthlyPrice(String(priced.price));
   }
 
   async function submit(e) {
@@ -131,11 +155,12 @@ export default function EnrollmentModal({
           },
         });
       } else {
+        const shared = selectedFormula ? findSharedPrimCommLevel(levels) : null;
         await api('/subscriptions', {
           method: 'POST',
           body: {
             student_id: student.id,
-            level_id: student.level_id,
+            level_id: shared?.id || student.level_id,
             subject_ids: subjectIds,
             total_price: Number(monthlyPrice),
             start_date: enrollDate,

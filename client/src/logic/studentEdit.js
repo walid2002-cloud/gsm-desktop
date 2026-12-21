@@ -5,6 +5,8 @@
  * - Calcul d'expressions simples (« 1200+350 » -> 1550) pour Caisse et Charges
  */
 
+import { planSubjectSetChange } from './subjectChangePlan.js';
+
 export function roundMoney(n) {
   return Math.round((Number(n) || 0) * 100) / 100;
 }
@@ -54,8 +56,9 @@ export function computeLevelChangeImpact({
 }
 
 /**
- * Calcule le résumé de l'ajout d'une matière pour « Ce mois-ci » ou « Le mois prochain ».
- * Ex. Excellence Boukhari : déjà payé 500 DH, nouveau total 700 DH -> collectNowAmount = 200 DH.
+ * Résumé d'un ajout ou d'un retrait.
+ * Le mois prochain ne change rien maintenant.
+ * Ce mois-ci proratise uniquement la hausse de tarif (1–14 plein, 15–25 moitié, 26–fin : le supplément couvre aussi le mois suivant).
  */
 export function computeSubjectAdditionSummary({
   currentMonth,
@@ -63,45 +66,40 @@ export function computeSubjectAdditionSummary({
   currentTotal = 0,
   alreadyPaidForCourses = 0,
   newTotal = 0,
+  today,
+  startDate,
+  currentMonthExpected = null,
 }) {
   const m = String(currentMonth || new Date().toISOString().slice(0, 7)).slice(0, 7);
-  const nextM = nextMonthOf(m);
-  const curTotal = roundMoney(currentTotal);
   const paid = roundMoney(alreadyPaidForCourses);
-  const targetTotal = roundMoney(newTotal);
-
-  if (effectiveMode === 'next_month') {
-    return {
-      effectiveMode: 'next_month',
-      effectiveMonth: nextM,
-      effectiveMonthLabel: formatMonthNameFr(nextM),
-      currentMonthUntouched: true,
-      newTotalDue: targetTotal,
-      alreadyPaid: paid,
-      remainingToPay: targetTotal,
-      collectNowAmount: 0,
-      canCollectNow: false,
-    };
-  }
-
-  const remaining = roundMoney(Math.max(targetTotal - paid, 0));
-  const statusIfCollected = remaining <= 0.01 ? 'paye' : 'paye';
-  const statusIfUnpaid = remaining <= 0.01 ? 'paye' : paid > 0 ? 'partiel' : 'non_paye';
-
+  const plan = planSubjectSetChange({
+    currentPrice: currentTotal,
+    nextPrice: newTotal,
+    mode: effectiveMode,
+    today: today || new Date().toISOString().slice(0, 10),
+    currentMonth: m,
+    startDate: startDate || `${m}-01`,
+    currentMonthExpected,
+  });
+  const remaining = plan.collectNowAmount;
   return {
-    effectiveMode: 'this_month',
-    effectiveMonth: m,
-    effectiveMonthLabel: formatMonthNameFr(m),
-    currentMonthUntouched: false,
-    previousTotal: curTotal,
-    newTotalDue: targetTotal,
+    effectiveMode: plan.schedule ? 'next_month' : 'this_month',
+    effectiveMonth: plan.effectiveMonth,
+    effectiveMonthLabel: formatMonthNameFr(plan.effectiveMonth),
+    currentMonthUntouched: plan.schedule,
+    previousTotal: plan.currentPrice,
+    newTotalDue: plan.nextPrice,
+    monthExpected: plan.monthExpected,
     alreadyPaid: paid,
     remainingToPay: remaining,
     collectNowAmount: remaining,
     canCollectNow: remaining > 0.01,
     collectButtonLabel: remaining > 0.01 ? `Encaisser ${Math.round(remaining)} DH` : null,
-    statusAfterCollect: statusIfCollected,
-    statusWithoutCollect: statusIfUnpaid,
+    deferredByRule: plan.deferredByRule,
+    rule: plan.rule,
+    ruleLabel: plan.ruleLabel,
+    statusAfterCollect: remaining <= 0.01 ? 'paye' : 'paye',
+    statusWithoutCollect: remaining <= 0.01 ? 'paye' : paid > 0 ? 'partiel' : 'non_paye',
   };
 }
 

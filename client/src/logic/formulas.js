@@ -1,17 +1,15 @@
 /**
- * Formules d’inscription Primaire & Communication — GSM Mohammedia.
- *
- * Trois options distinctes :
- * 1. Primaire seul — au tarif configuré dans Réglages (`pricing.formula_primaire_seul`).
- * 2. Communication seule — au tarif configuré dans Réglages (`pricing.formula_communication_seule`).
- * 3. Pack Primaire + Communication — 400 DH / mois au total (appliqué une seule fois pour les deux activités).
+ * Primaire et Communication sont une seule classe.
+ * L'élève y suit Primaire, Communication, ou les deux.
+ * Le pack des deux matières utilise uniquement le tarif enregistré
+ * (`pricing.formula_primaire_communication`), jamais la somme des deux matières.
  */
 
 export const FORMULA_DEFS = [
   {
     code: 'primaire_seul',
-    label: 'Primaire seul',
-    displayLabel: 'Primaire seul',
+    label: 'Primaire uniquement',
+    displayLabel: 'Primaire uniquement',
     settingKey: 'pricing.formula_primaire_seul',
     defaultPrice: null,
     isPack: false,
@@ -21,21 +19,21 @@ export const FORMULA_DEFS = [
   },
   {
     code: 'communication_seule',
-    label: 'Communication seule',
-    displayLabel: 'Communication seule',
+    label: 'Communication uniquement',
+    displayLabel: 'Communication uniquement',
     settingKey: 'pricing.formula_communication_seule',
     defaultPrice: null,
     isPack: false,
-    levelCycle: 'independant',
-    levelNameMatch: ['communication'],
+    levelCycle: 'primaire',
+    levelNameMatch: ['primaire', 'communication'],
     components: [{ label: 'Communication', subjectMatches: ['communication'] }],
   },
   {
     code: 'pack_primaire_communication',
-    label: 'Pack Primaire + Communication',
+    label: 'Primaire + Communication',
     displayLabel: 'Primaire + Communication',
     settingKey: 'pricing.formula_primaire_communication',
-    defaultPrice: 400,
+    defaultPrice: null,
     isPack: true,
     levelCycle: 'primaire',
     levelNameMatch: ['primaire', 'communication'],
@@ -58,10 +56,41 @@ export function getFormulaDef(code) {
   return FORMULA_DEFS.find((f) => f.code === code) || null;
 }
 
+/** Classe unique. Les trois formules y inscrivent l'élève. */
+export function findSharedPrimCommLevel(levels = []) {
+  const active = (levels || []).filter((l) => l && l.is_active !== 0 && l.is_active !== false);
+  const named = active.find((l) => /primaire/i.test(l.name || '') && /communication/i.test(l.name || ''));
+  if (named) return named;
+  const primaire = active.find((l) => l.cycle === 'primaire' || /^primaire$/i.test(l.name || ''));
+  if (primaire) return primaire;
+  return active.find((l) => /communication/i.test(l.name || '')) || null;
+}
+
+/** Tarif enregistré pour l'ensemble de matières, sans additionner Primaire et Communication. */
+export function priceForSubjectIds(subjectIds = [], allSubjects = [], settings = {}) {
+  const ids = subjectIds.map(Number);
+  const prim = resolveFormulaSubjectIds('primaire_seul', allSubjects);
+  const comm = resolveFormulaSubjectIds('communication_seule', allSubjects);
+  const hasPrim = prim.some((id) => ids.includes(id));
+  const hasComm = comm.some((id) => ids.includes(id));
+  let code = null;
+  if (hasPrim && hasComm) code = 'pack_primaire_communication';
+  else if (hasComm && !hasPrim) code = 'communication_seule';
+  else if (hasPrim && !hasComm) code = 'primaire_seul';
+  if (!code) return { formulaCode: null, price: null, configured: false, warning: null };
+  const due = computeFormulaDue(code, settings);
+  return {
+    formulaCode: code,
+    price: due.dueAmount,
+    configured: due.canCollect,
+    warning: due.warning,
+  };
+}
+
 /**
  * Résout le tarif configuré pour une formule à partir du dictionnaire `settings` (`{ key: value }`).
- * Pack Primaire + Communication = 400 DH par défaut.
- * Pour Primaire seul / Communication seule : utilise le tarif configuré ; si absent, `configured: false`.
+ * Le pack lit uniquement `pricing.formula_primaire_communication`.
+ * Une matière seule utilise son tarif s'il est enregistré ; sinon `configured: false`.
  */
 export function resolveFormulaPrice(code, settings = {}) {
   const def = getFormulaDef(code);
@@ -118,7 +147,7 @@ export function resolveFormulaSubjectIds(code, allSubjects = []) {
 
 /**
  * Calcule le montant dû d'une formule :
- * - Pack Primaire + Communication applique un seul montant de 400 DH pour les deux activités.
+ * - Primaire + Communication applique le tarif du pack, jamais la somme des deux matières.
  * - Si le tarif manque, retourne `canCollect: false` et `dueAmount: null`.
  */
 export function computeFormulaDue(code, settings = {}) {

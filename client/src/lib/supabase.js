@@ -1,12 +1,17 @@
 import { createClient } from '@supabase/supabase-js';
 
-const url = import.meta.env.VITE_SUPABASE_URL || '';
-const anon = import.meta.env.VITE_SUPABASE_ANON_KEY || '';
+const viteEnv = import.meta.env || {};
+const nodeEnv = globalThis.process?.env || {};
+const url = viteEnv.VITE_SUPABASE_URL || nodeEnv.VITE_SUPABASE_URL || '';
+const anon = viteEnv.VITE_SUPABASE_ANON_KEY || nodeEnv.VITE_SUPABASE_ANON_KEY || '';
+
+export const supabaseUrl = url;
+export const supabaseAnonKey = anon;
 
 /** true si l’UI parle à Supabase (prod Netlify / dev web Supabase). */
 export const isSupabaseMode = Boolean(url && anon);
 
-if (import.meta.env.PROD && !isSupabaseMode) {
+if (viteEnv.PROD && !isSupabaseMode) {
   console.warn('[gsm] VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY manquants — mode API Express local uniquement.');
 }
 

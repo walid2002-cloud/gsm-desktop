@@ -18,6 +18,7 @@ import {
 import { displayCycle } from '../utils/cycles.js';
 import { buildLevelSubjectBreakdown } from '../logic/subjectMonth.js';
 import { handleSupabaseApiV3, fetchRegistrationFeesForMonth } from './supabaseApiV3.js';
+import { applyDueSubjectChanges, attachSubscriptionNotes } from './subjectChanges.js';
 import { computeMonthTotalsWithFees } from '../logic/registrationFees.js';
 import { computeFollowUp } from '../logic/followUp.js';
 import { parseStudentCode, studentCode } from '../utils/studentCode.js';
@@ -179,6 +180,13 @@ function runClassTracking(ctx, subjectId = null) {
   return buildClassPaymentTracking({ ...base, subjectId });
 }
 
+async function trackedClass(levelId, month, subjectId = null) {
+  await applyDueSubjectChanges();
+  const ctx = await rpc('gsm_class_tracking_context', { p_level_id: levelId, p_month: month || null });
+  const withNotes = await attachSubscriptionNotes(ctx);
+  return { ctx: withNotes, tracking: runClassTracking(withNotes, subjectId) };
+}
+
 function cycleKeyOf(level) {
   if (!level) return '';
   if (level.cycle === 'independant' || level.name === 'Communication') return 'independant';
@@ -254,8 +262,8 @@ async function applyDueScheduledChanges() {
   if (scheduledChangesApplied) return;
   scheduledChangesApplied = true;
   try {
-    const { data } = await supabase.rpc('gsm_apply_scheduled_changes', { p_subscription_id: null });
-    if (Number(data) > 0) clearApiCache();
+    const data = await applyDueSubjectChanges();
+    if (Number(data?.applied) > 0) clearApiCache();
   } catch {
     /* migration absente ou compte en lecture seule : sans effet */
   }
@@ -346,8 +354,7 @@ function subjectStats(catalog, paymentLists) {
 }
 
 async function classReportPack(levelId, month) {
-  const ctx = await rpc('gsm_class_tracking_context', { p_level_id: levelId, p_month: month });
-  const tracking = runClassTracking(ctx);
+  const { ctx, tracking } = await trackedClass(levelId, month);
   if (!tracking) errFrom({ message: 'Classe introuvable' });
   const bySub = await subjectLinesBySubscription(ctx);
   const lists = tracking.payment_lists || {};
@@ -393,8 +400,7 @@ async function teacherReportPack(teacherId, month, { levelId, subjectId } = {}) 
   }
   const sections = [];
   for (const [lid, subjectRows] of byLevel) {
-    const ctx = await rpc('gsm_class_tracking_context', { p_level_id: lid, p_month: month });
-    const tracking = runClassTracking(ctx);
+    const { ctx, tracking } = await trackedClass(lid, month);
     if (!tracking) continue;
     const bySub = await subjectLinesBySubscription(ctx);
     const students = withSubjectLines(tracking.students || [], bySub);
@@ -521,8 +527,7 @@ async function replaceSubscriptionSubjects(subscriptionId, subjectIds, totalPric
 }
 
 async function buildSecretaryLevelPayload(levelId, month, subjectId = null) {
-  const ctx = await rpc('gsm_class_tracking_context', { p_level_id: levelId, p_month: month || null });
-  const tracking = runClassTracking(ctx, subjectId);
+  const { ctx, tracking } = await trackedClass(levelId, month, subjectId);
   if (!tracking) return null;
   const bySub = await subjectLinesBySubscription(ctx);
   const lists = tracking.payment_lists || {};
@@ -555,11 +560,7 @@ async function buildSecretaryLevelPayload(levelId, month, subjectId = null) {
 
 /** Détail classe admin (liste hub Élèves). */
 async function buildAdminLevelDetail(levelId, month = null) {
-  const ctx = await rpc('gsm_class_tracking_context', {
-    p_level_id: levelId,
-    p_month: month || new Date().toISOString().slice(0, 7),
-  });
-  const tracking = runClassTracking(ctx);
+  const { ctx, tracking } = await trackedClass(levelId, month || new Date().toISOString().slice(0, 7));
   const level = ctx.level || tracking?.level;
   if (!level) return null;
 
@@ -657,8 +658,7 @@ async function buildSecretaryPaymentsOverview(month) {
   };
 
   for (const level of levels || []) {
-    const ctx = await rpc('gsm_class_tracking_context', { p_level_id: level.id, p_month: m });
-    const tracking = runClassTracking(ctx);
+    const { tracking } = await trackedClass(level.id, m);
     if (!tracking) continue;
     const total = tracking.summary.total ?? 0;
     if (total === 0 && cycleKeyOf(level) !== 'independant') continue;
@@ -726,7 +726,7 @@ async function buildStudentsOverviewPayload() {
   const cycleLabels = {
     lycee: 'Lycée',
     college: 'Collège',
-    primaire_communication: 'Primaire & Communication',
+    primaire_communication: 'Primaire et Communication',
   };
   const mapLevelToOverviewCycle = (l) => {
     if (l.cycle === 'primaire' || l.cycle === 'independant' || /communication/i.test(l.name || '')) {
@@ -1258,9 +1258,10 @@ export async function supabaseApi(path, options = {}) {
   if (parts[0] === 'students' && /^\d+$/.test(parts[1] || '')) {
     const id = Number(parts[1]);
     if (parts[2] === 'detail-full' && method === 'GET') {
+      await applyDueSubjectChanges();
       // Colonne-level grants: jamais select('*') sur subscriptions (discount masqué).
       const SUB_COLS =
-        'id, student_id, level_id, total_price, paid_amount, remaining_amount, start_date, due_date, status, payment_status, payment_method, notes, created_by, created_at, billing_rule, first_payment_override, billing_period_start, levels(name)';
+        'id, student_id, level_id, total_price, paid_amount, remaining_amount, start_date, due_date, status, payment_status, payment_method, notes, created_by, created_at, billing_rule, first_payment_override, billing_period_start, month_expected, levels(name)';
       const { data: studentRow, error } = await supabase
         .from('students')
         .select('*, levels(name)')
@@ -1395,6 +1396,7 @@ export async function supabaseApi(path, options = {}) {
 
   // —— Payments ——
   if (pathname === '/payments' && method === 'POST') {
+    await applyDueSubjectChanges();
     if (body.student_id && Object.prototype.hasOwnProperty.call(body, 'student_phone')) {
       const phone = String(body.student_phone || '').trim();
       const { error } = await supabase
@@ -1780,8 +1782,7 @@ export async function supabaseApi(path, options = {}) {
     if (parts[1] === 'synthesis') {
       const levelId = Number(query.level_id);
       const month = query.month || new Date().toISOString().slice(0, 7);
-      const ctx = await rpc('gsm_class_tracking_context', { p_level_id: levelId, p_month: month });
-      const tracking = runClassTracking(ctx, query.subject_id ? Number(query.subject_id) : null);
+      const { tracking } = await trackedClass(levelId, month, query.subject_id ? Number(query.subject_id) : null);
       const fin = await adminFinance(month);
       const { period_start, period_end } = monthToPeriod(month);
       const payrollCtx = payrollCtxFromFinance(fin);

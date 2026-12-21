@@ -44,6 +44,7 @@ export default function SecretaryStudentsPage() {
   const [addOpen, setAddOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [editRow, setEditRow] = useState(null);
+  const [editTab, setEditTab] = useState('level');
   const [enrollOpen, setEnrollOpen] = useState(false);
   const [payOpen, setPayOpen] = useState(false);
   const [quickPay, setQuickPay] = useState(null);
@@ -216,7 +217,8 @@ export default function SecretaryStudentsPage() {
     );
   }
 
-  function openEdit(st) {
+  function openEdit(st, tab = 'level') {
+    setEditTab(tab);
     setEditRow({
       id: st.student_id || st.id,
       full_name: st.full_name || '',
@@ -256,14 +258,7 @@ export default function SecretaryStudentsPage() {
       await openProfile(st.student_id || st.id, false, { openEnroll: true });
       return;
     }
-    const levelId = selectedLevelId || profileStudent?.level_id;
-    try {
-      const d = await api(`/subjects/by-level/${levelId}`);
-      setLevelSubjectChoices(d.subjects || []);
-      setSubjectPicker(st);
-    } catch (e) {
-      setErr(e.message || 'Impossible de charger les matières.');
-    }
+    openEdit(st, 'add_subject');
   }
 
   async function saveSubjectIds(st, ids, message) {
@@ -292,13 +287,7 @@ export default function SecretaryStudentsPage() {
       setErr('Gardez au moins une matière. Pour tout retirer, modifiez l’inscription.');
       return;
     }
-    if (!window.confirm(`Retirer ${line.subject_name} pour ${st.full_name} ?`)) return;
-    const ids = lines.map((l) => Number(l.subject_id)).filter((id) => id !== Number(line.subject_id));
-    try {
-      await saveSubjectIds(st, ids, `${line.subject_name} retirée pour ${st.full_name}.`);
-    } catch (e) {
-      setErr(e.message || 'Impossible de retirer la matière.');
-    }
+    openEdit(st, 'add_subject');
   }
 
   function subjectControls(st) {
@@ -578,6 +567,7 @@ export default function SecretaryStudentsPage() {
           student={editRow}
           levels={levels}
           currentMonth={month}
+          initialTab={editTab}
           onSuccess={async (message) => {
             setMsg(message || 'Élève modifié.');
             await loadOverview();

@@ -8,6 +8,8 @@ import {
   isMoreThanOneMonthLate,
   isFirstBillingPeriod,
   todayStr,
+  priceTagForMonth,
+  hasEarlierFrozenPrice,
 } from './paymentSchedule.js';
 
 const BUCKET_PAID = 'paid';
@@ -133,14 +135,21 @@ function decorateTrackingStudent(payments, sub, monthStr, today) {
   const monthDue = monthDueDate(monthStr);
   const expected = expectedForViewedMonth(sub, monthStr);
   const monthPay = sumPaymentsBetween(payments, sub.id, monthStart, monthEnd);
+  // Un tarif figé sur un mois précédent signifie que le tarif courant commence ce mois-ci.
+  // Le solde déjà réglé des mois d'avant ne couvre pas ce nouveau tarif.
+  const expectedMap = sub?.month_expected && typeof sub.month_expected === 'object' ? sub.month_expected : {};
+  const earlierExpected = Object.keys(expectedMap).some((key) => key < String(monthStr || '').slice(0, 7));
+  const newTariffMonth =
+    (priceTagForMonth(sub?.notes, monthStr) == null && hasEarlierFrozenPrice(sub?.notes, monthStr)) ||
+    (expectedMap[String(monthStr || '').slice(0, 7)] == null && earlierExpected);
   const bucket = classifyMonthBucket({
     paidInMonth: monthPay.total,
     expected,
     dueDate: sub.due_date,
     monthStr,
     today,
-    remainingAmount: sub.remaining_amount,
-    paymentStatus: sub.payment_status,
+    remainingAmount: newTariffMonth ? null : sub.remaining_amount,
+    paymentStatus: newTariffMonth ? null : sub.payment_status,
   });
 
   const towardDue = paidTowardCurrentDue(payments, sub, today);

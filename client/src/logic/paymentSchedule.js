@@ -159,14 +159,57 @@ export function expectedForCurrentPeriod(sub) {
   }
 }
 
+/** Tarif figé d'un mois passé : `[tarif:YYYY-MM=150]`. Les mois suivants utilisent le tarif courant. */
+export function priceTagForMonth(notes, monthStr) {
+  const month = String(monthStr || '').slice(0, 7);
+  if (!month) return null;
+  const re = new RegExp(`\\[tarif:${month}=([0-9]+(?:\\.[0-9]+)?)\\]`);
+  const match = String(notes || '').match(re);
+  return match ? roundMoney(match[1]) : null;
+}
+
+export function hasEarlierFrozenPrice(notes, monthStr) {
+  const month = String(monthStr || '').slice(0, 7);
+  if (!month) return false;
+  const re = /\[tarif:(\d{4}-\d{2})=/g;
+  const text = String(notes || '');
+  let match;
+  while ((match = re.exec(text))) {
+    if (match[1] < month) return true;
+  }
+  return false;
+}
+
+export function withFrozenMonthPrice(notes, monthStr, price) {
+  const month = String(monthStr || '').slice(0, 7);
+  if (!month || priceTagForMonth(notes, month) != null) return notes || '';
+  const tag = `[tarif:${month}=${roundMoney(price)}]`;
+  const base = String(notes || '').trim();
+  return base ? `${base} ${tag}` : tag;
+}
+
+export function monthsBefore(startMonth, endMonth) {
+  const out = [];
+  let cursor = String(startMonth || '').slice(0, 7);
+  const end = String(endMonth || '').slice(0, 7);
+  if (!cursor || !end) return out;
+  while (cursor < end && out.length < 36) {
+    out.push(cursor);
+    cursor = firstOfMonthOffset(`${cursor}-01`, 1).slice(0, 7);
+  }
+  return out;
+}
+
 export function expectedForViewedMonth(sub, monthStr) {
+  const viewMonth = String(monthStr || '').slice(0, 7);
+  const frozen = priceTagForMonth(sub?.notes, viewMonth);
+  if (frozen != null) return frozen;
   const monthly = roundMoney(sub?.total_price || 0);
   const explicit = explicitMonthExpected(sub, monthStr);
   if (explicit != null) return explicit;
   const start = sub?.start_date || sub?.enrollment_date;
   if (!start) return monthly;
   const startMonth = monthOf(start);
-  const viewMonth = String(monthStr || '').slice(0, 7);
   if (!viewMonth) return expectedForCurrentPeriod(sub);
   if (viewMonth < startMonth) return 0;
   if (viewMonth === startMonth) {

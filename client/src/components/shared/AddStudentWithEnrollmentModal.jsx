@@ -6,7 +6,7 @@ import { formatLevelShort, PAY_LABEL } from './constants';
 import { printReceipt } from '../../utils/receiptPrint';
 import { useDataRefresh } from '../../context/DataRefreshContext';
 import { isIndependentLevel, levelsGroupedForSelect } from '../../utils/cycles';
-import { computeFormulaDue, resolveFormulaSubjectIds } from '../../logic/formulas';
+import { computeFormulaDue, findSharedPrimCommLevel, priceForSubjectIds, resolveFormulaSubjectIds } from '../../logic/formulas';
 import { coveredMonthsLabel } from '../../logic/studentEdit';
 
 function emptyForm() {
@@ -95,16 +95,16 @@ export default function AddStudentWithEnrollmentModal({
     api(`/subjects/by-level/${form.level_id}`)
       .then((r) => {
         const list = r.subjects || [];
-        if (selectedFormula === 'pack_primaire_communication') {
-          const packIds = resolveFormulaSubjectIds('pack_primaire_communication', allSubjects);
+        if (selectedFormula) {
+          const formulaIds = resolveFormulaSubjectIds(selectedFormula, allSubjects);
           const merged = [...list];
           for (const s of allSubjects) {
-            if (packIds.includes(Number(s.id)) && !merged.some((x) => Number(x.id) === Number(s.id))) {
+            if (formulaIds.includes(Number(s.id)) && !merged.some((x) => Number(x.id) === Number(s.id))) {
               merged.push(s);
             }
           }
           setSubjects(merged);
-          setForm((f) => ({ ...f, subjectIds: packIds }));
+          setForm((f) => ({ ...f, subjectIds: formulaIds }));
           return;
         }
         setSubjects(list);
@@ -115,7 +115,7 @@ export default function AddStudentWithEnrollmentModal({
       })
       .catch(() => setSubjects([]))
       .finally(() => setSubjectsLoading(false));
-  }, [open, form.level_id, levels]);
+  }, [open, form.level_id, levels, selectedFormula, allSubjects]);
 
   useEffect(() => {
     if (!open || !canPreview) {
@@ -148,10 +148,7 @@ export default function AddStudentWithEnrollmentModal({
     setSelectedFormula(code);
     setErr(null);
     if (!code) return;
-    const targetLevel =
-      code === 'communication_seule'
-        ? levels.find((l) => l.cycle === 'independant' || /communication/i.test(l.name))
-        : levels.find((l) => l.cycle === 'primaire' || /primaire/i.test(l.name));
+    const targetLevel = findSharedPrimCommLevel(levels);
     const ids = resolveFormulaSubjectIds(code, allSubjects);
     const due = computeFormulaDue(code, formulaSettings);
     setForm((f) => ({
@@ -167,7 +164,13 @@ export default function AddStudentWithEnrollmentModal({
       const set = new Set(f.subjectIds);
       if (set.has(id)) set.delete(id);
       else set.add(id);
-      return { ...f, subjectIds: [...set] };
+      const subjectIds = [...set];
+      const priced = priceForSubjectIds(subjectIds, allSubjects, formulaSettings);
+      return {
+        ...f,
+        subjectIds,
+        monthly_price: priced.configured ? String(priced.price) : f.monthly_price,
+      };
     });
   }
 
@@ -382,7 +385,7 @@ export default function AddStudentWithEnrollmentModal({
             value={form.level_id}
             onChange={(e) => setForm({ ...form, level_id: e.target.value, subjectIds: [] })}
             required
-            disabled={!!phoneDup}
+            disabled={!!phoneDup || !!selectedFormula}
           >
             <option value="">— Choisir —</option>
             {levelsGroupedForSelect(levels).map((g) => (
@@ -393,7 +396,10 @@ export default function AddStudentWithEnrollmentModal({
               </optgroup>
             ))}
           </select>
-          {isIndependentLevel(selectedLevel) && (
+          {selectedFormula && (
+            <p className="muted field-hint">Primaire, Communication et le pack sont la même classe.</p>
+          )}
+          {isIndependentLevel(selectedLevel) && !selectedFormula && (
             <p className="muted field-hint">Cours de français indépendant — aucun niveau scolaire requis.</p>
           )}
         </div>

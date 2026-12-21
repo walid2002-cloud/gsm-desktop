@@ -793,7 +793,7 @@ export default function AdminStudentsPage() {
                                   subscriptionId: s.active_subscription_id,
                                   studentId: s.id,
                                   studentName: s.full_name,
-                                  levelName: s._levelName || 'Primaire & Communication',
+                                  levelName: s._levelName || 'Primaire et Communication',
                                   studentPhone: s.student_phone || s.parent_phone || '',
                                   monthlyPrice: s.subscription_total_price ?? s.monthly_price ?? '',
                                   expectedAmount: s.subscription_remaining_amount ?? s.subscription_total_price ?? '',

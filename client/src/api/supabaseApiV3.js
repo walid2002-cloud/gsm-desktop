@@ -1,4 +1,5 @@
 import { supabase } from '../lib/supabase';
+import { setSubscriptionSubjects } from './subjectChanges.js';
 import { buildSalaryBoard } from '../logic/teacherPayroll.js';
 import { roundMoney } from '../logic/money.js';
 import {
@@ -257,29 +258,49 @@ export async function handleSupabaseApiV3({
     const user = await meRole();
     if (user.role === 'ASSOCIE') errFrom({ message: 'Compte associé : lecture seule', code: '42501' });
 
-    const { data, error } = await supabase.rpc('gsm_apply_subject_change', {
-      p_subscription_id: subId,
-      p_add_subject_ids: (body.subject_ids || (body.subject_id ? [body.subject_id] : [])).map(Number),
-      p_effective_date: body.effective_date || null,
-      p_mode: body.effective_mode === 'next_month' ? 'next_month' : 'this_month',
-      p_new_total_price: body.price_override != null && body.price_override !== '' ? roundMoney(Number(body.price_override)) : null,
-      p_collect_now: Boolean(body.collect_now),
-      p_collect_amount: body.collect_amount != null && body.collect_amount !== '' ? roundMoney(Number(body.collect_amount)) : null,
-      p_payment_method: body.payment_method || 'especes',
-      p_idempotency_key: body.idempotency_key || null,
+    const { data: lines, error: lineErr } = await supabase
+      .from('subscription_subjects')
+      .select('subject_id')
+      .eq('subscription_id', subId);
+    if (lineErr) errFrom(lineErr);
+    const ids = [...new Set((lines || []).map((row) => Number(row.subject_id)).filter(Boolean))];
+    const subjectId = Number(body.subject_id);
+    const requested = (body.subject_ids || []).map(Number).filter(Boolean);
+    const nextIds = requested.length
+      ? requested
+      : body.action === 'remove'
+        ? ids.filter((id) => id !== subjectId)
+        : [...new Set([...ids, subjectId].filter(Boolean))];
+    return setSubscriptionSubjects({
+      subscriptionId: subId,
+      subjectIds: nextIds,
+      effectiveMode: body.effective_mode || 'this_month',
+      collectNow: Boolean(body.collect_now),
+      paymentMethod: body.payment_method || 'especes',
+      idempotencyKey: body.idempotency_key || null,
+      manualPrice: body.new_total_price ?? body.price_override,
     });
-    if (error) {
-      if (isMissingRelationOrFn(error)) errFrom({ message: 'Migration SQL « règles de facturation v4 » requise.' });
-      errFrom(error);
-    }
-    return data;
+  }
+
+  if (parts[0] === 'subscriptions' && /^\d+$/.test(parts[1] || '') && parts[2] === 'set-subjects' && method === 'POST') {
+    const user = await meRole();
+    if (user.role === 'ASSOCIE') errFrom({ message: 'Compte associé : lecture seule', code: '42501' });
+    return setSubscriptionSubjects({
+      subscriptionId: Number(parts[1]),
+      subjectIds: body.subject_ids,
+      effectiveMode: body.effective_mode || 'this_month',
+      collectNow: Boolean(body.collect_now),
+      paymentMethod: body.payment_method || 'especes',
+      idempotencyKey: body.idempotency_key || null,
+      manualPrice: body.new_total_price,
+    });
   }
 
   if (parts[0] === 'subscriptions' && /^\d+$/.test(parts[1] || '') && parts[2] === 'scheduled-changes' && method === 'GET') {
     const subId = Number(parts[1]);
     const { data, error } = await supabase
       .from('scheduled_subject_changes')
-      .select('id, effective_month, subject_id, new_total_price, status, subjects(name)')
+      .select('id, effective_month, subject_id, new_total_price, formula_code, status, subjects(name)')
       .eq('subscription_id', subId)
       .eq('status', 'pending')
       .order('effective_month');
@@ -290,7 +311,10 @@ export async function handleSupabaseApiV3({
     return {
       items: (data || []).map((r) => ({
         ...r,
-        subject_name: r.subjects?.name || `Matière #${r.subject_id}`,
+        subject_name:
+          r.formula_code === 'remove'
+            ? `Retrait ${r.subjects?.name || `matière #${r.subject_id}`}`
+            : r.subjects?.name || `Matière #${r.subject_id}`,
         subjects: undefined,
       })),
     };
