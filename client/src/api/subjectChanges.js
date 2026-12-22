@@ -360,15 +360,17 @@ export async function setSubscriptionSubjects({
 let appliedAt = 0;
 
 /** Applique les changements dont le mois est arrivé. Réexécutable : seules les lignes « pending » sont lues. */
-export async function applyDueSubjectChanges() {
-  if (Date.now() - appliedAt < 4000) return { ok: true, skipped: true };
-  appliedAt = Date.now();
-  const month = todayLocal().slice(0, 7);
-  const { data: rows, error } = await supabase
+export async function applyDueSubjectChanges({ today = null, subscriptionIds = null } = {}) {
+  if (!today && Date.now() - appliedAt < 4000) return { ok: true, skipped: true };
+  if (!today) appliedAt = Date.now();
+  const month = String(today || todayLocal()).slice(0, 7);
+  let query = supabase
     .from('scheduled_subject_changes')
     .select('id, student_id, subscription_id, effective_month, subject_id, new_total_price, formula_code, status')
     .eq('status', 'pending')
     .lte('effective_month', month);
+  if (subscriptionIds?.length) query = query.in('subscription_id', subscriptionIds.map(Number));
+  const { data: rows, error } = await query;
   if (error) {
     appliedAt = 0;
     const blob = `${error.code || ''} ${error.message || ''}`;

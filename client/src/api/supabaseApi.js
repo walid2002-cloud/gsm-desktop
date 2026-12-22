@@ -1,7 +1,7 @@
 /**
  * Adaptateur complet /api/* → Supabase (tables + RPC + logique métier client fidèle).
  */
-import { supabase } from '../lib/supabase';
+import { supabase, supabaseUrl, supabaseAnonKey } from '../lib/supabase';
 import { buildSalaryBoard, getTeacherPaymentSummary, teacherPayrollSynthesis, teacherPayrollDetailLines, monthToPeriod } from '../logic/teacherPayroll.js';
 import { buildClassPaymentTracking } from '../logic/classTracking.js';
 import { buildClassReportHtml, buildCenterReportHtml, buildTeacherReportHtml } from '../logic/reportHtml.js';
@@ -51,12 +51,10 @@ async function rpc(name, args = {}) {
 async function restMinimal(path, method, body) {
   const { data: sess, error: sessErr } = await supabase.auth.getSession();
   if (sessErr || !sess?.session?.access_token) errFrom(sessErr || { message: 'Session expirée' });
-  const url = import.meta.env.VITE_SUPABASE_URL;
-  const anon = import.meta.env.VITE_SUPABASE_ANON_KEY;
-  const res = await fetch(`${url}/rest/v1/${path}`, {
+  const res = await fetch(`${supabaseUrl}/rest/v1/${path}`, {
     method,
     headers: {
-      apikey: anon,
+      apikey: supabaseAnonKey,
       Authorization: `Bearer ${sess.session.access_token}`,
       'Content-Type': 'application/json',
       Prefer: 'return=minimal',
@@ -1441,12 +1439,30 @@ export async function supabaseApi(path, options = {}) {
     return { ok: true, results };
   }
   if (pathname === '/payments' && method === 'GET') {
-    let q = supabase.from('payments').select('*').order('payment_date', { ascending: false });
+    let q = supabase
+      .from('payments')
+      .select('*, students(full_name), subscriptions(level_id, levels(name)), receipts(receipt_number)')
+      .order('payment_date', { ascending: false })
+      .order('id', { ascending: false })
+      .limit(1000);
     if (query.from) q = q.gte('payment_date', query.from);
     if (query.to) q = q.lte('payment_date', query.to);
+    if (query.student_id) q = q.eq('student_id', Number(query.student_id));
     const { data, error } = await q;
     if (error) errFrom(error);
-    return data;
+    const needle = String(query.q || '').trim().toLowerCase();
+    const payments = (data || [])
+      .map((p) => ({
+        ...p,
+        student_name: p.students?.full_name || null,
+        level_name: p.subscriptions?.levels?.name || null,
+        receipt_number: Array.isArray(p.receipts) ? p.receipts[0]?.receipt_number || null : p.receipts?.receipt_number || null,
+        students: undefined,
+        subscriptions: undefined,
+        receipts: undefined,
+      }))
+      .filter((p) => !needle || String(p.student_name || '').toLowerCase().includes(needle));
+    return { payments };
   }
 
   // —— Subscriptions ——
@@ -1467,9 +1483,22 @@ export async function supabaseApi(path, options = {}) {
   }
   if (parts[0] === 'subscriptions' && /^\d+$/.test(parts[1] || '')) {
     const sid = Number(parts[1]);
-    if (parts[2] === 'detail' || method === 'GET') {
-      const { data: sub, error } = await supabase.from('subscriptions').select('*').eq('id', sid).single();
+    if (method === 'GET' && (parts.length === 2 || parts[2] === 'detail')) {
+      const { data: row, error } = await supabase
+        .from('subscriptions')
+        .select(
+          'id, student_id, level_id, total_price, paid_amount, remaining_amount, start_date, due_date, status, payment_status, payment_method, notes, billing_rule, first_payment_override, billing_period_start, month_expected, students(full_name), levels(name)'
+        )
+        .eq('id', sid)
+        .single();
       if (error) errFrom(error);
+      const sub = {
+        ...row,
+        student_name: row.students?.full_name || null,
+        level_name: row.levels?.name || null,
+        students: undefined,
+        levels: undefined,
+      };
       const user = await meRole();
       let subjects;
       if (user.role === 'ADMIN') subjects = await rpc('gsm_subscription_subjects_admin', { p_subscription_id: sid });
@@ -1480,7 +1509,7 @@ export async function supabaseApi(path, options = {}) {
           .eq('subscription_id', sid);
         subjects = data;
       }
-      return { ...sub, subjects: subjects || [] };
+      return { ...sub, subscription: sub, subjects: subjects || [] };
     }
     if (method === 'PATCH') {
       const subjectIds = body?.subject_ids;
@@ -2257,9 +2286,37 @@ export async function supabaseApi(path, options = {}) {
   }
   if (pathname.startsWith('/receipts/for-payment/')) {
     const paymentId = Number(parts[2]);
-    const { data, error } = await supabase.from('receipts').select('*').eq('payment_id', paymentId).maybeSingle();
+    const { data: pay, error } = await supabase
+      .from('payments')
+      .select('*, students(full_name), subscriptions(level_id, levels(name)), receipts(receipt_number)')
+      .eq('id', paymentId)
+      .maybeSingle();
     if (error) errFrom(error);
-    return data;
+    if (!pay) errFrom({ message: 'Paiement introuvable' });
+    const { data: lines, error: lineErr } = await supabase
+      .from('subscription_subjects')
+      .select('subject_id, subjects(name)')
+      .eq('subscription_id', pay.subscription_id);
+    if (lineErr) errFrom(lineErr);
+    const rec = Array.isArray(pay.receipts) ? pay.receipts[0] : pay.receipts;
+    return {
+      receipt: {
+        schoolName: 'GSM Mohammedia',
+        receipt_number: rec?.receipt_number || '—',
+        student: pay.students?.full_name || '',
+        level: pay.subscriptions?.levels?.name || '',
+        subjects: (lines || [])
+          .map((line) => line.subjects?.name)
+          .filter(Boolean)
+          .sort((a, b) => a.localeCompare(b, 'fr'))
+          .join(', '),
+        total: pay.total_due_snapshot,
+        paid: pay.amount,
+        remaining: pay.remaining_after,
+        payment_date: pay.payment_date,
+        next_due: pay.next_due_date,
+      },
+    };
   }
   if (pathname === '/receipts/list') {
     const user = await meRole();
