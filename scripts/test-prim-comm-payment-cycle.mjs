@@ -240,7 +240,10 @@ try {
   assert(directPayId && directReceipt, 'inscription + encaissement : pas de reçu');
   const directPrinted = await api(`/receipts/for-payment/${directPayId}`);
   assert(directPrinted.receipt.receipt_number === directReceipt, 'inscription + encaissement : reçu imprimable');
-  report.push(`4 pack inscrit et encaissé en une fois : reçu ${directReceipt}`);
+  const { data: directPay } = await supabase.from('payments').select('amount').eq('id', directPayId).single();
+  assert(Number(direct.first_payment?.amount) === Number(directPay.amount), `montant affiché ${direct.first_payment?.amount} au lieu de ${directPay.amount}`);
+  assert(direct.payment_status === 'paye' && direct.next_due_date, 'statut ou échéance absents de la confirmation');
+  report.push(`4 pack inscrit et encaissé en une fois : ${directPay.amount} DH, reçu ${directReceipt}`);
 
   // 6 : Walid (Primaire seul, décembre payé) ajoute Communication à partir de janvier.
   const walid = enrolled.primaire;

@@ -1123,7 +1123,23 @@ export async function supabaseApi(path, options = {}) {
       enrollment_date: body.enrollment_date || body.start_date,
       collect_payment: body.collect_payment !== false,
     };
-    return rpc('gsm_enroll_student', { payload });
+    const res = await rpc('gsm_enroll_student', { payload });
+    const preview = res?.preview || null;
+    const collected = Boolean(res?.payment_id);
+    return {
+      ...res,
+      payment_preview: preview,
+      next_due_date: preview?.nextDueDate ?? null,
+      payment_collected: collected,
+      payment_status: collected ? 'paye' : 'non_paye',
+      first_payment: collected
+        ? {
+            payment_id: res.payment_id,
+            receipt_number: res.receipt_number,
+            amount: roundMoney(preview?.amountDueToday ?? 0),
+          }
+        : null,
+    };
   }
   if (pathname === '/students/check-phone') {
     const phone = String(query.phone || '').replace(/\D/g, '');
