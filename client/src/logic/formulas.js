@@ -157,7 +157,7 @@ export function computeFormulaDue(code, settings = {}) {
       ...info,
       dueAmount: null,
       canCollect: false,
-      warning: `Tarif de « ${info.label} » à renseigner dans Réglages. Aucun encaissement automatique généré.`,
+      warning: `Aucun tarif « ${info.label} » dans les Réglages : saisissez le prix mensuel ci-dessous.`,
     };
   }
   return {
