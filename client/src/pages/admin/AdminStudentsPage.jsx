@@ -820,13 +820,14 @@ export default function AdminStudentsPage() {
                           )}
                           {!readOnly && (
                             <DeleteStudentButton
-                              studentId={s.id}
-                              studentName={s.full_name}
-                              onDeleted={() => {
-                                loadOverview().catch(() => {});
-                                loadCombinedPrimComm(cycleData, reportMonth).catch(() => {});
+                              student={s}
+                              className="btn danger-outline"
+                              onDeleted={async () => {
+                                setMsg(`${s.full_name} supprimé.`);
+                                await loadOverview().catch(() => {});
+                                await loadCombinedPrimComm(cycleData, reportMonth).catch(() => {});
                               }}
-                              onError={(m) => setErr(m)}
+                              onError={(e) => setErr(e.message || 'Erreur')}
                             />
                           )}
                         </div>
