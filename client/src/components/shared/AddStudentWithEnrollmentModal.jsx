@@ -8,6 +8,7 @@ import { useDataRefresh } from '../../context/DataRefreshContext';
 import { isIndependentLevel, levelsGroupedForSelect } from '../../utils/cycles';
 import { computeFormulaDue, findSharedPrimCommLevel, priceForSubjectIds, resolveFormulaSubjectIds } from '../../logic/formulas';
 import { coveredMonthsLabel } from '../../logic/studentEdit';
+import LevelPicker from '../../components/ui/LevelPicker';
 
 function emptyForm() {
   return {
@@ -381,21 +382,15 @@ export default function AddStudentWithEnrollmentModal({
 
         <div className="field">
           <label>{isIndependentLevel(selectedLevel) ? 'Cours *' : 'Niveau / filière *'}</label>
-          <select
+          <LevelPicker
+            levels={levels}
             value={form.level_id}
-            onChange={(e) => setForm({ ...form, level_id: e.target.value, subjectIds: [] })}
+            onChange={(v) => setForm({ ...form, level_id: v, subjectIds: [] })}
             required
             disabled={!!phoneDup || !!selectedFormula}
-          >
-            <option value="">— Choisir —</option>
-            {levelsGroupedForSelect(levels).map((g) => (
-              <optgroup key={g.cycle} label={g.label}>
-                {g.levels.map((l) => (
-                  <option key={l.id} value={l.id}>{l.name}</option>
-                ))}
-              </optgroup>
-            ))}
-          </select>
+            placeholder="Choisir une classe"
+            ariaLabel="Niveau / filière"
+          />
           {selectedFormula && (
             <p className="muted field-hint">Primaire, Communication et le pack sont la même classe.</p>
           )}

@@ -11,6 +11,7 @@ import { formatMonthLabel } from '../../utils/month';
 import ClassPaymentTables from '../../components/shared/ClassPaymentTables';
 import DeleteStudentButton from '../../components/shared/DeleteStudentButton';
 import { levelsGroupedForSelect } from '../../utils/cycles';
+import LevelPicker from '../../components/ui/LevelPicker';
 
 export default function AdmClassAnalytics() {
   const [levels, setLevels] = useState([]);
@@ -75,16 +76,7 @@ export default function AdmClassAnalytics() {
       </div>
 
       <div className="card filters-bar" style={{ marginBottom: 16 }}>
-        <select value={levelId} onChange={(e) => setLevelId(e.target.value)}>
-          <option value="">— Choisir un niveau —</option>
-          {levelsGroupedForSelect(levels).map((g) => (
-            <optgroup key={g.cycle} label={g.label}>
-              {g.levels.map((l) => (
-                <option key={l.id} value={l.id}>{l.name}</option>
-              ))}
-            </optgroup>
-          ))}
-        </select>
+        <LevelPicker levels={levels} value={levelId} onChange={setLevelId} placeholder="Choisir une classe" />
         <input type="month" value={month} onChange={(e) => setMonth(e.target.value)} />
         {levelId && (
           <>
