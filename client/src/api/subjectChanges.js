@@ -361,7 +361,7 @@ let appliedAt = 0;
 
 /** Applique les changements dont le mois est arrivé. Réexécutable : seules les lignes « pending » sont lues. */
 export async function applyDueSubjectChanges({ today = null, subscriptionIds = null } = {}) {
-  if (!today && Date.now() - appliedAt < 4000) return { ok: true, skipped: true };
+  if (!today && Date.now() - appliedAt < 60000) return { ok: true, skipped: true }; // au plus une fois par minute
   if (!today) appliedAt = Date.now();
   const month = String(today || todayLocal()).slice(0, 7);
   let query = supabase
