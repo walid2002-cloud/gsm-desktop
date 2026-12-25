@@ -7,6 +7,7 @@ import LoadError from '../../components/shared/LoadError';
 import { formatMoney } from '../../utils/format';
 import { formatDateFr } from '../../utils/whatsapp';
 import { useLivePolling } from '../../hooks/useLivePolling';
+import TeacherAdvancesBox from '../../components/shared/TeacherAdvancesBox';
 
 const emptyForm = () => ({
   name: '',
@@ -245,6 +246,7 @@ export default function ChargesPage({ embedded }) {
       </div>
         </div>
       </div>
+      <TeacherAdvancesBox month={month} />
     </div>
   );
 }

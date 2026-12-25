@@ -116,6 +116,7 @@ export function buildProfsOverview({
       paidSet: new Set(),
       byLevel: new Map(), // level_id -> { level_id, level_name, studentSet, paidSet }
       unpaidByStudent: new Map(), // student_id -> detail
+      allByStudent: new Map(), // student_id -> élève (payé ou non) pour « Voir ses élèves »
     });
   }
 
@@ -173,9 +174,18 @@ export function buildProfsOverview({
           paidSet: new Set(),
           byLevel: new Map(),
           unpaidByStudent: new Map(),
+          allByStudent: new Map(),
         });
       }
       const card = cardsMap.get(tId);
+      card.allByStudent.set(studentId, {
+        student_id: studentId,
+        full_name: student.full_name,
+        level_id: levelId,
+        level_name: levelName,
+        subjects: teacherLines.map((x) => x.subject_name),
+        paid: isPaidThisMonth,
+      });
       card.studentSet.add(studentId);
       if (isPaidThisMonth) card.paidSet.add(studentId);
 
@@ -258,6 +268,9 @@ export function buildProfsOverview({
         pct,
         levels: levelsArr,
         unpaid,
+        students: [...c.allByStudent.values()].sort(
+          (a, b) => a.level_name.localeCompare(b.level_name, 'fr') || a.full_name.localeCompare(b.full_name, 'fr')
+        ),
         unpaid_summary: {
           total: unpaid.length,
           with_other_subjects: unpaid.filter((u) => u.other_subjects.length > 0).length,

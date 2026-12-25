@@ -3002,6 +3002,7 @@ button.class-card-v2 {
   }
 }
 .table-simple td:first-child { min-width: 170px; }
+.table-simple.ps-students td:first-child { min-width: 0; width: 44px; }
 
 /* ---------- Absences ---------- */
 .alert-strip.ok {
@@ -3610,3 +3611,43 @@ input:focus, select:focus, textarea:focus { box-shadow: 0 0 0 4px color-mix(in s
 .seg-btn:hover { color: var(--text, #1f1633); }
 .seg-btn.active { background: var(--card, #fff); color: var(--primary, #6d28d9); font-weight: 700; box-shadow: 0 2px 8px -2px rgba(30,16,60,.18); }
 @media (prefers-reduced-motion: reduce) { .level-picker-panel { animation: none; } }
+
+/* Profs › Ses élèves : tableau compact sur téléphone (nom + statut toujours visibles) */
+@media (max-width: 640px) {
+  .table.ps-students { min-width: 0 !important; width: 100% !important; table-layout: fixed; }
+  .table.ps-students th:nth-child(3), .table.ps-students td:nth-child(3) { width: 96px !important; }
+  .table.ps-students td:nth-child(2) { overflow-wrap: anywhere; }
+  .table.ps-students .ps-subj { display: none; }
+  .table.ps-students th, .table.ps-students td { padding-left: 10px; padding-right: 10px; }
+  .table.ps-students th:first-child, .table.ps-students td:first-child { width: 34px !important; min-width: 0 !important; }
+}
+
+/* Case des charges › Avances aux profs */
+.advances-card { min-width: 0; max-width: 100%; overflow-x: auto; }
+.advances-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.advances-total { display: flex; flex-direction: column; align-items: flex-end; }
+.advances-total strong { font-size: 20px; color: var(--primary, #6224a2); }
+.advances-form { display: grid; grid-template-columns: 1.4fr 1fr 1fr 1.2fr auto; gap: 12px; align-items: end; margin-bottom: 14px; }
+.advances-form .field { margin: 0; min-width: 0; }
+.advances-hint { display: block; margin-top: 4px; }
+.advances-card .alert { margin-bottom: 10px; }
+@media (max-width: 900px) {
+  .advances-form { grid-template-columns: 1fr 1fr; }
+  .advances-form .field:first-child { grid-column: 1 / -1; }
+  .advances-form > .btn { grid-column: 1 / -1; }
+}
+@media (max-width: 640px) {
+  .advances-form { grid-template-columns: 1fr; }
+  .table.advances-table { min-width: 0 !important; width: 100% !important; table-layout: fixed; }
+  .table.advances-table th, .table.advances-table td { padding-left: 8px !important; padding-right: 8px !important; overflow-wrap: anywhere; }
+  .table.advances-table th:last-child, .table.advances-table td:last-child { width: 76px; }
+  .table.advances-table .btn-sm { padding: 5px 6px; font-size: 12px; }
+  .table.advances-table th:nth-child(4), .table.advances-table td:nth-child(4),
+  .table.advances-table th:nth-child(5), .table.advances-table td:nth-child(5) { display: none; }
+  .table-simple.advances-table td:first-child { min-width: 0; }
+}
+.adv-cancel-x { display: none; }
+@media (max-width: 640px) { .adv-cancel-txt { display: none; } .adv-cancel-x { display: inline; } .table.advances-table th:last-child, .table.advances-table td:last-child { width: 48px !important; } }
+.advances-card .alert { padding: 10px 14px; border-radius: 10px; font-weight: 600; font-size: 14px; }
+.advances-card .alert.error { background: #fdecec; color: #b91c1c; border: 1px solid #fbcaca; }
+.advances-card .alert.success { background: #e8f8ef; color: #15803d; border: 1px solid #bbf0d0; }
