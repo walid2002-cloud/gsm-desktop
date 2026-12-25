@@ -2,7 +2,7 @@
  * Découpage d’un mois par matière.
  * Encaissé, part prof, compteurs et listes sont les sommes des mêmes lignes élève.
  */
-import { breakdownPaidAmountForSubscription } from './revenue.js';
+import { applyRateChanges, breakdownPaidAmountForSubscription } from './revenue.js';
 import { roundMoney } from './money.js';
 import { monthToPeriod } from './teacherPayroll.js';
 
@@ -60,7 +60,12 @@ export function buildLevelSubjectBreakdown({ levelId, month, fin, levelSubjects,
       const teacherId = Number(assign?.teacher_id || line.teacher_id) || null;
       for (const pay of payments) {
         if (Number(pay.subscription_id) !== Number(sub.id)) continue;
-        const parts = breakdownPaidAmountForSubscription(lines, sub.total_price, pay.amount, pay.allocated_subject_id);
+        const parts = breakdownPaidAmountForSubscription(
+          applyRateChanges(lines, sub.level_id, pay.payment_date, fin.teacher_rate_changes),
+          sub.total_price,
+          pay.amount,
+          pay.allocated_subject_id
+        );
         const part = parts.find((p) => Number(p.subject_id) === subjectId);
         if (!part) continue;
         collected += Number(part.per_subject_pool || 0);

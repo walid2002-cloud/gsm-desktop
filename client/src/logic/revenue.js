@@ -67,3 +67,37 @@ export function breakdownPaidAmountForSubscription(
     };
   });
 }
+/**
+ * Pourcentages modifiés par l'administration (table teacher_rate_changes) :
+ * un changement vaut à partir de son mois, les mois précédents gardent l'ancien taux.
+ * @returns lignes avec le taux en vigueur au mois du paiement
+ */
+export function applyRateChanges(lines, levelId, paymentDate, rateChanges) {
+  if (!rateChanges || !rateChanges.length || !lines?.length) return lines;
+  const month = String(paymentDate || '').slice(0, 7);
+  if (!month) return lines;
+  return lines.map((line) => {
+    let best = null;
+    for (const c of rateChanges) {
+      if (
+        Number(c.teacher_id) === Number(line.teacher_id) &&
+        Number(c.subject_id) === Number(line.subject_id) &&
+        Number(c.level_id) === Number(levelId) &&
+        String(c.effective_month) <= month &&
+        (!best || String(c.effective_month) > String(best.effective_month))
+      ) {
+        best = c;
+      }
+    }
+    if (!best) return line;
+    if (best.remuneration_mode === 'fixed_per_student') {
+      return {
+        ...line,
+        remuneration_mode: 'fixed_per_student',
+        fixed_amount_per_student: Number(best.fixed_amount_per_student || 0),
+        teacher_amount: Number(best.fixed_amount_per_student || 0),
+      };
+    }
+    return { ...line, remuneration_mode: 'percentage', teacher_percentage: Number(best.percentage) };
+  });
+}

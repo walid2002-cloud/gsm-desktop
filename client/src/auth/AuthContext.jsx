@@ -63,16 +63,31 @@ export function AuthProvider({ children }) {
 
     let sub;
     if (isSupabaseMode) {
-      const { data } = supabase.auth.onAuthStateChange((_event, session) => {
+      const { data } = supabase.auth.onAuthStateChange((event, session) => {
         if (session?.access_token) setToken(session.access_token);
         else setToken(null);
+        // Déconnecté côté serveur (session expirée, autre appareil) : retour à l'écran de connexion
+        if (!session && event === 'SIGNED_OUT' && !cancelled) setUser(null);
       });
       sub = data.subscription;
     }
 
+    const onExpired = () => {
+      if (cancelled) return;
+      try {
+        sessionStorage.setItem('gsm_login_notice', 'Votre session a expiré. Reconnectez-vous pour continuer.');
+      } catch {
+        /* rien */
+      }
+      setToken(null);
+      setUser(null);
+    };
+    window.addEventListener('gsm:session-expired', onExpired);
+
     return () => {
       cancelled = true;
       sub?.unsubscribe?.();
+      window.removeEventListener('gsm:session-expired', onExpired);
     };
   }, []);
 

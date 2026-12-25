@@ -6,6 +6,7 @@ import { useDataRefresh } from '../../context/DataRefreshContext';
 import { formatMoney } from '../../utils/format';
 import { computeFormulaDue, findSharedPrimCommLevel, priceForSubjectIds, resolveFormulaSubjectIds } from '../../logic/formulas';
 import { coveredMonthsLabel } from '../../logic/studentEdit';
+import TeacherRatesBox from './TeacherRatesBox';
 
 export default function EnrollmentModal({
   open,
@@ -257,6 +258,8 @@ export default function EnrollmentModal({
             <p><strong>Prochaine échéance :</strong> {formatDateFr(preview.nextDueDate)}</p>
           </div>
         )}
+
+        {isEdit && <TeacherRatesBox subscriptionId={editSubscriptionId} />}
 
         <button type="submit" className="btn btn-lg" disabled={loading}>
           {loading ? 'Enregistrement…' : "Valider l'inscription"}

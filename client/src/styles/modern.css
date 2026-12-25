@@ -3369,3 +3369,77 @@ button.class-card-v2 {
 .billing-preview{border:1px solid color-mix(in srgb,var(--primary,#4f46e5) 22%,transparent);background:color-mix(in srgb,var(--primary,#4f46e5) 4%,var(--card,#fff))}
 .billing-rule-pill{display:inline-block;font-size:12.5px;font-weight:600;padding:4px 10px;border-radius:999px;margin-bottom:10px;background:color-mix(in srgb,var(--primary,#4f46e5) 12%,transparent);color:var(--primary,#4f46e5)}
 .billing-remaining{margin-top:12px;padding-top:10px;border-top:1px dashed var(--border,#e5e7eb);font-size:15px;display:flex;justify-content:flex-end;gap:6px}
+
+/* ===== Pourcentages des professeurs (admin) ===== */
+.teacher-rates-box{margin:14px 0;padding:14px 16px;border:1px solid color-mix(in srgb,var(--primary,#6d28d9) 20%,transparent);background:linear-gradient(135deg,color-mix(in srgb,var(--primary,#6d28d9) 5%,var(--card,#fff)),var(--card,#fff))}
+.teacher-rates-head{display:flex;gap:12px;align-items:flex-start;margin-bottom:10px}
+.teacher-rates-head p{margin:2px 0 0;font-size:12.5px;line-height:1.45}
+.teacher-rates-icon{flex:0 0 34px;height:34px;border-radius:10px;display:grid;place-items:center;color:#fff;background:linear-gradient(135deg,var(--primary,#6d28d9),#a855f7);box-shadow:0 6px 16px -6px var(--primary,#6d28d9)}
+.teacher-rates-list{display:flex;flex-direction:column;gap:8px}
+.teacher-rate-row{display:grid;grid-template-columns:1fr auto auto;gap:10px;align-items:center;padding:8px 10px;border-radius:12px;background:var(--card,#fff);border:1px solid var(--border,#e5e7eb)}
+.teacher-rate-who{display:flex;flex-direction:column;min-width:0}
+.teacher-rate-who span{font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.teacher-rate-input{display:flex;align-items:center;gap:6px}
+.teacher-rate-input input{width:84px;text-align:right;margin:0}
+.teacher-rate-input .unit{font-size:12.5px;color:var(--muted,#64748b);min-width:18px}
+@media (max-width:560px){.teacher-rate-row{grid-template-columns:1fr auto}.teacher-rate-row .btn{grid-column:1/-1}}
+
+/* ===== Salaires : net à verser ===== */
+.salary-card.salary-card-v2{display:flex;flex-direction:column;padding:0;overflow:hidden}
+.salary-card-open{all:unset;cursor:pointer;display:block;padding:16px 16px 10px}
+.salary-card-open:focus-visible{outline:2px solid var(--primary,#6d28d9);outline-offset:-2px}
+.salary-net-label{margin-top:10px;font-size:11.5px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted,#64748b);font-weight:600}
+.salary-card .amount{display:flex;align-items:center;gap:6px}
+.salary-split{font-size:12.5px;margin:2px 0 8px}
+.salary-card-actions{display:flex;gap:8px;padding:10px 16px 14px;border-top:1px dashed var(--border,#e5e7eb)}
+.salary-card-actions .btn{flex:1;justify-content:center}
+.salary-card.status-paye .amount{color:#059669}
+.salary-card.status-paye{box-shadow:inset 0 3px 0 #10b981}
+.salary-card.status-partiel{box-shadow:inset 0 3px 0 #f59e0b}
+.salary-summary{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:10px}
+.salary-summary div{padding:10px 12px;border-radius:12px;border:1px solid var(--border,#e5e7eb);display:flex;flex-direction:column}
+.salary-summary span{font-size:12px;color:var(--muted,#64748b)}
+.salary-summary strong{font-size:18px}
+.salary-summary .net{background:linear-gradient(135deg,var(--primary,#6d28d9),#a855f7);color:#fff;border:0}
+.salary-summary .net span{color:rgba(255,255,255,.85)}
+@media (max-width:560px){.salary-summary{grid-template-columns:1fr}}
+
+/* ===== Profondeur 3D (légère, désactivée si « réduire les animations ») ===== */
+.tilt-3d, .stat-v2, .hub-card, .class-hero, .prof-card {
+  transform-style: preserve-3d;
+  transition: transform .35s cubic-bezier(.2,.8,.2,1), box-shadow .35s ease;
+}
+.is-tilting {
+  transform: perspective(900px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)) translateY(-3px) !important;
+  box-shadow: 0 18px 40px -18px rgba(76, 28, 130, .45), 0 2px 6px rgba(15, 23, 42, .06) !important;
+  transition: transform .08s linear, box-shadow .2s ease;
+  z-index: 1;
+}
+.page-3d { animation: page3dIn .42s cubic-bezier(.2,.8,.2,1) backwards; transform-origin: 50% 0; }
+@keyframes page3dIn {
+  from { opacity: 0; transform: perspective(1400px) rotateX(5deg) translateY(14px) scale(.992); }
+  to { opacity: 1; transform: none; }
+}
+.modal-panel { animation: modal3dIn .32s cubic-bezier(.2,.8,.2,1) backwards; }
+@keyframes modal3dIn {
+  from { opacity: 0; transform: perspective(1200px) rotateX(-7deg) translateY(18px) scale(.97); }
+  to { opacity: 1; transform: none; }
+}
+.stat-v2 .value, .salary-card .amount, .page-hero-total strong { text-shadow: 0 1px 0 rgba(255,255,255,.4), 0 6px 18px rgba(76,28,130,.12); }
+
+/* Pied de page : confiance */
+.app-footer {
+  margin-top: 28px; padding: 14px 4px 18px; border-top: 1px solid var(--border, #e5e7eb);
+  display: flex; flex-wrap: wrap; gap: 8px 16px; justify-content: space-between; align-items: center;
+  font-size: 12px; color: var(--muted, #64748b);
+}
+.app-footer-brand { font-weight: 600; }
+.app-footer-trust { display: flex; flex-wrap: wrap; gap: 6px 14px; }
+.app-footer-trust span { display: inline-flex; align-items: center; gap: 5px; }
+.app-footer-trust svg { color: #10b981; }
+
+@media (prefers-reduced-motion: reduce) {
+  .page-3d, .modal-panel { animation: none !important; }
+  .is-tilting { transform: none !important; }
+}
+.login-notice{padding:10px 12px;border-radius:10px;background:#fff7ed;border:1px solid #fed7aa;color:#9a3412;font-size:13px;margin-bottom:10px}

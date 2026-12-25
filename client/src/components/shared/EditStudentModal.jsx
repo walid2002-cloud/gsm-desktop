@@ -17,6 +17,7 @@ import {
   resolveFormulaSubjectIds,
 } from '../../logic/formulas';
 import StudentId from '../../components/ui/StudentId';
+import TeacherRatesBox from './TeacherRatesBox';
 
 function todayIso() {
   const d = new Date();
@@ -685,6 +686,8 @@ export default function EditStudentModal({
           )}
         </div>
       )}
+
+      {tab === 'add_subject' && activeSub?.id && <TeacherRatesBox subscriptionId={activeSub.id} />}
 
       {tab === 'formula' && (
         <form onSubmit={saveFormula}>

@@ -71,7 +71,24 @@ export async function api(path, options = {}) {
           /* keep */
         }
       }
-      return await supabaseApi(path, opts);
+      const { ensureFreshSession, isAuthError, signalSessionExpired } = await import('./session');
+      // Session expirée (onglet resté ouvert) : on la renouvelle avant d'envoyer, sinon tout part sans connexion
+      if (!(await ensureFreshSession())) {
+        signalSessionExpired();
+        const e = new Error('Session expirée. Reconnectez-vous.');
+        e.status = 401;
+        throw e;
+      }
+      try {
+        return await supabaseApi(path, opts);
+      } catch (first) {
+        if (!isAuthError(first)) throw first;
+        // Jeton refusé : un renouvellement puis un seul nouvel essai
+        if (await ensureFreshSession(true)) return await supabaseApi(path, opts);
+        signalSessionExpired();
+        first.status = 401;
+        throw first;
+      }
     } catch (e) {
       if (e.status === 501) throw e;
       const err = new Error(humanizeClientError(e.message, e.status, e.data?.code));

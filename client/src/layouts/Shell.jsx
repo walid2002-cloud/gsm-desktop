@@ -19,8 +19,7 @@ import {
   Users,
   Wallet,
   WalletCards,
-  X,
-} from 'lucide-react';
+  X, Lock, ShieldCheck, ScrollText } from 'lucide-react';
 import { useAuth } from '../auth/AuthContext';
 import { api } from '../api/client';
 import GlobalSearch from '../components/shared/GlobalSearch';
@@ -201,8 +200,18 @@ export default function AdminShell({ links, title, subtitle, variant }) {
               </div>
             }
           >
-            <Outlet />
+            <div key={location.pathname} className="page-3d">
+              <Outlet />
+            </div>
           </Suspense>
+          <footer className="app-footer">
+            <span className="app-footer-brand">GSM Mohammedia · Gestion du centre · v2.6</span>
+            <span className="app-footer-trust">
+              <span><Lock size={12} /> Connexion chiffrée</span>
+              <span><ShieldCheck size={12} /> Accès selon le rôle</span>
+              <span><ScrollText size={12} /> Journal d’activité</span>
+            </span>
+          </footer>
         </div>
       </main>
     </div>

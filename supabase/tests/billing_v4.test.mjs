@@ -18,7 +18,7 @@ const near = (a, b) => Math.abs(Number(a) - Number(b)) < 0.011;
 
 const PROD_STATE_WITHOUT_V3 = process.env.FROM_PROD === '1';
 const V3 = new URL('../migrations/20261210000001_gsm_v3_features.sql', import.meta.url).pathname;
-const db = await makeDb({ exclude: ['20261216000001_billing_rules_v4.sql', ...(PROD_STATE_WITHOUT_V3 ? ['20261210000001_gsm_v3_features.sql'] : [])] }); // = état actuel de la prod
+const db = await makeDb({ exclude: ['20261216000001_billing_rules_v4.sql', '20261221000001_pack_cross_level_splits.sql', '20261225000001_prof_rates_and_subscription_edit.sql', ...(PROD_STATE_WITHOUT_V3 ? ['20261210000001_gsm_v3_features.sql'] : [])] }); // = état actuel de la prod
 // --- Données « réelles » avant migration v4 (simulent l'historique de prod)
 await loginAs(db, 'ADMIN', 'Admin');
 await db.exec(`
