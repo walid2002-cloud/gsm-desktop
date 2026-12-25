@@ -6,6 +6,7 @@ import { buildSalaryBoard, getTeacherPaymentSummary, teacherPayrollSynthesis, te
 import { buildClassPaymentTracking } from '../logic/classTracking.js';
 import { buildClassReportHtml, buildCenterReportHtml, buildTeacherReportHtml, buildTeacherSalaryPdfHtml } from '../logic/reportHtml.js';
 import { buildTeacherGroups } from '../logic/teacherSheet.js';
+import { dayCash, monthSummary, teamCards } from '../logic/ownerDashboard.js';
 import { formatMonthLabel } from '../utils/month.js';
 import { previewStudentsFromRows, buildCommitPayload } from '../logic/importStudents.js';
 import { buildWhatsAppPayload } from '../logic/whatsapp.js';
@@ -1002,6 +1003,36 @@ export async function supabaseApi(path, options = {}) {
       teacherPayroll: payrollStats,
       dailyCollections: [],
       byLevelStudents,
+    };
+  }
+  // —— Tableau de bord du propriétaire ——
+  if (pathname === '/owner/dashboard') {
+    const user = await meRole();
+    if (!['PROPRIETAIRE', 'ADMIN', 'ASSOCIE'].includes(user.role)) errFrom({ message: 'Réservé à la direction', code: '42501' });
+    const now = new Date();
+    const ma = new Date(now.toLocaleString('en-US', { timeZone: 'Africa/Casablanca' }));
+    const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const today = iso(ma);
+    const y = new Date(ma);
+    y.setDate(y.getDate() - 1);
+    const yesterday = iso(y);
+    const month = today.slice(0, 7);
+    const monthStart = `${month}-01`;
+    const from = yesterday < monthStart ? yesterday : monthStart;
+    const [cash, fin] = await Promise.all([
+      rpc('gsm_owner_cash', { p_from: from, p_to: today }),
+      adminFinance(month),
+    ]);
+    const board = buildSalaryBoard(month, payrollCtxFromFinance(fin));
+    return {
+      today,
+      yesterday,
+      month,
+      monthStart,
+      name: user.name,
+      days: { today: dayCash(cash, today), yesterday: dayCash(cash, yesterday) },
+      monthly: monthSummary(cash, month, board),
+      team: teamCards(board, fin),
     };
   }
   if (pathname === '/dashboard/by-level') {
@@ -2337,8 +2368,8 @@ export async function supabaseApi(path, options = {}) {
   if (pathname === '/users' && method === 'POST') {
     const user = await meRole();
     if (user.role !== 'ADMIN') errFrom({ message: 'Réservé aux administrateurs', code: '42501' });
-    if (!['SECRETAIRE', 'ASSOCIE'].includes(body.role)) {
-      errFrom({ message: 'Seuls les comptes secrétaire ou associé peuvent être créés ici' });
+    if (!['SECRETAIRE', 'ASSOCIE', 'PROPRIETAIRE'].includes(body.role)) {
+      errFrom({ message: 'Seuls les comptes secrétaire, associé ou propriétaire peuvent être créés ici' });
     }
     const email = String(body.email || body.username || '').trim();
     const id = await rpc('gsm_create_staff_user', {
@@ -2356,7 +2387,7 @@ export async function supabaseApi(path, options = {}) {
     const patch = {};
     if (body.name) patch.name = String(body.name).trim();
     if (body.status) patch.status = body.status;
-    const { error } = await supabase.from('profiles').update(patch).eq('id', id).in('role', ['SECRETAIRE', 'ASSOCIE']);
+    const { error } = await supabase.from('profiles').update(patch).eq('id', id).in('role', ['SECRETAIRE', 'ASSOCIE', 'PROPRIETAIRE']);
     if (error) errFrom(error);
     return { ok: true };
   }

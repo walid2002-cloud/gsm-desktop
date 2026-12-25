@@ -25,11 +25,15 @@ const SalairesPage = React.lazy(pageLoaders.SalairesPage);
 const ChargesPage = React.lazy(pageLoaders.ChargesPage);
 const ProfsSuiviPage = React.lazy(pageLoaders.ProfsSuiviPage);
 const AbsencesPage = React.lazy(pageLoaders.AbsencesPage);
+// Page du propriétaire : chargée seulement pour ce compte (pas de préchargement pour les autres)
+const OwnerDashboard = React.lazy(() => import('./pages/owner/OwnerDashboard'));
 
 
 
-function homeFor(role) {
-  return role === 'SECRETAIRE' ? '/sec' : '/adm';
+export function homeFor(role) {
+  if (role === 'SECRETAIRE') return '/sec';
+  if (role === 'PROPRIETAIRE') return '/proprio';
+  return '/adm';
 }
 
 function Private({ role, children }) {
@@ -82,6 +86,16 @@ export default function App() {
     <Routes>
       <Route path="/login" element={<Login />} />
       <Route path="/change-password" element={<ForceChangePassword />} />
+      <Route
+        path="/proprio"
+        element={
+          <Private role="PROPRIETAIRE">
+            <React.Suspense fallback={<div className="login-wrap">Chargement…</div>}>
+              <OwnerDashboard />
+            </React.Suspense>
+          </Private>
+        }
+      />
       <Route
         path="/sec"
         element={

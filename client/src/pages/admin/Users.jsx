@@ -57,10 +57,10 @@ export default function AdmUsers({ embedded }) {
                 <tr key={u.id}>
                   <td>{u.name}</td>
                   <td>{u.username}</td>
-                  <td>{u.role}</td>
+                  <td>{{ ADMIN: 'Administrateur', SECRETAIRE: 'Secrétaire', ASSOCIE: 'Associé', PROPRIETAIRE: 'Propriétaire' }[u.role] || u.role}</td>
                   <td>{u.status}</td>
                   <td>
-                    {(u.role === 'SECRETAIRE' || u.role === 'ASSOCIE') && (
+                    {['SECRETAIRE', 'ASSOCIE', 'PROPRIETAIRE'].includes(u.role) && (
                       <button className="btn secondary" type="button" onClick={() => toggle(u)}>
                         {u.status === 'active' ? 'Désactiver' : 'Activer'}
                       </button>
@@ -92,6 +92,7 @@ export default function AdmUsers({ embedded }) {
               <select value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })}>
                 <option value="SECRETAIRE">Secrétaire</option>
                 <option value="ASSOCIE">Associé (lecture seule)</option>
+                <option value="PROPRIETAIRE">Propriétaire (tableau de bord seulement)</option>
               </select>
             </div>
             <button className="btn">Créer</button>
