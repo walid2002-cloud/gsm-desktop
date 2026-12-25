@@ -202,44 +202,73 @@ export async function handleSupabaseApiV3({
         body.total_price !== undefined && body.total_price !== null && body.total_price !== ''
           ? roundMoney(Number(body.total_price))
           : roundMoney(sub.total_price);
-      const paid = roundMoney(sub.paid_amount || 0);
-      const remaining = roundMoney(Math.max(newTotal - paid, 0));
-      const payStatus = remaining <= 0.01 ? 'paye' : paid > 0 ? 'partiel' : 'non_paye';
+      if (!(newTotal > 0)) errFrom({ message: 'Prix mensuel invalide' });
 
-      const subPatch = {
-        level_id: newLevelId,
-        total_price: newTotal,
-        remaining_amount: remaining,
-        payment_status: payStatus,
-        notes: tagFormulaInNotes(sub.notes, body.formula_code || null),
-      };
-      const { error: upSubErr } = await supabase.from('subscriptions').update(subPatch).eq('id', subId);
-      if (upSubErr) errFrom(upSubErr);
+      // Matières : celles envoyées, sinon celles déjà inscrites
+      let subjectIds = Array.isArray(body.subject_ids) && body.subject_ids.length ? body.subject_ids.map(Number) : null;
+      if (!subjectIds) {
+        const { data: cur } = await supabase.from('subscription_subjects').select('subject_id').eq('subscription_id', subId);
+        subjectIds = [...new Set((cur || []).map((r) => Number(r.subject_id)))];
+      }
 
-      if (Array.isArray(body.subject_ids) && body.subject_ids.length > 0) {
-        const { error: delErr } = await supabase.from('subscription_subjects').delete().eq('subscription_id', subId);
-        if (delErr) errFrom(delErr);
+      const { error: lvlErr } = await supabase
+        .from('subscriptions')
+        .update({ level_id: newLevelId, notes: tagFormulaInNotes(sub.notes, body.formula_code || null) })
+        .eq('id', subId);
+      if (lvlErr) errFrom(lvlErr);
 
-        const { data: tsRows } = await supabase
-          .from('teacher_subjects_public')
-          .select('teacher_id, level_id, subject_id')
-          .eq('level_id', newLevelId);
-        const teacherBySubj = {};
-        for (const r of tsRows || []) {
-          if (!teacherBySubj[r.subject_id]) teacherBySubj[r.subject_id] = r.teacher_id;
+      if (subjectIds.length) {
+        // Prix et matières recalculés côté base avec le VRAI pourcentage de chaque professeur
+        const { error: updErr } = await supabase.rpc('gsm_update_subscription', {
+          p_subscription_id: subId,
+          p_subject_ids: subjectIds,
+          p_total_price: newTotal,
+        });
+        if (updErr && !isMissingRelationOrFn(updErr)) errFrom(updErr);
+        if (updErr) {
+          // Base pas encore migrée : même calcul via gsm_compute_splits (pourcentages réels)
+          const { data: splits, error: spErr } = await supabase.rpc('gsm_compute_splits', {
+            p_level_id: newLevelId,
+            p_subject_ids: subjectIds,
+            p_monthly_price: newTotal,
+          });
+          if (spErr) errFrom(spErr);
+          const rows = (splits || []).map((sp) => ({
+            subscription_id: subId,
+            subject_id: sp.subject_id,
+            teacher_id: sp.teacher_id,
+            subject_amount: sp.subject_amount,
+            teacher_percentage: sp.teacher_percentage,
+            teacher_amount: sp.teacher_amount,
+            school_amount: sp.school_amount,
+            remuneration_mode: sp.remuneration_mode || 'percentage',
+            fixed_amount_per_student: sp.fixed_amount_per_student ?? null,
+          }));
+          const { error: delErr } = await supabase.from('subscription_subjects').delete().eq('subscription_id', subId);
+          if (delErr) errFrom(delErr);
+          if (rows.length) {
+            const { error: insErr } = await supabase.from('subscription_subjects').insert(rows);
+            if (insErr) errFrom(insErr);
+          }
+          const month = new Date().toISOString().slice(0, 7);
+          const { data: pays } = await supabase
+            .from('payments')
+            .select('amount, payment_date')
+            .eq('subscription_id', subId)
+            .gte('payment_date', `${month}-01`)
+            .lte('payment_date', `${month}-31`);
+          const paidMonth = roundMoney((pays || []).reduce((a, r) => a + Number(r.amount || 0), 0));
+          const remaining = roundMoney(Math.max(newTotal - paidMonth, 0));
+          const { error: upSubErr } = await supabase
+            .from('subscriptions')
+            .update({
+              total_price: newTotal,
+              remaining_amount: remaining,
+              payment_status: remaining <= 0.01 ? 'paye' : paidMonth > 0 ? 'partiel' : 'non_paye',
+            })
+            .eq('id', subId);
+          if (upSubErr) errFrom(upSubErr);
         }
-        const perSubj = roundMoney(newTotal / body.subject_ids.length);
-        const inserts = body.subject_ids.map((sid) => ({
-          subscription_id: subId,
-          subject_id: Number(sid),
-          teacher_id: teacherBySubj[Number(sid)] || null,
-          subject_amount: perSubj,
-          teacher_percentage: 50,
-          teacher_amount: 0,
-          school_amount: 0,
-        }));
-        const { error: insErr } = await supabase.from('subscription_subjects').insert(inserts);
-        if (insErr) errFrom(insErr);
       }
     }
 

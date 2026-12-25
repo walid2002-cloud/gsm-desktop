@@ -26,14 +26,20 @@ const payBefore = (await db.query(`select json_agg(row_to_json(p) order by id) j
 
 // --- Pourcentages
 await loginAs(db, 'SECRETAIRE', 'Sec');
-let e = null; try { await db.query(`select gsm_set_teacher_rate(1,1,1,60,null)`); } catch (x) { e = x.message; }
-t('Secrétaire : changement de pourcentage refusé', /administrat/i.test(e || ''), e);
+let e = null;
 await db.exec('SET ROLE authenticated');
-let rows = null; try { rows = (await db.query(`select * from teacher_rate_changes`)).rows; } catch (x) { rows = x.message; }
-t('Secrétaire : ne lit pas les pourcentages (0 ligne visible)', Array.isArray(rows) && rows.length === 0, JSON.stringify(rows));
-e = null; try { await db.query(`insert into teacher_rate_changes (teacher_id,level_id,subject_id,remuneration_mode,percentage,effective_month) values (1,1,1,'percentage',99,'2026-12')`); } catch (x) { e = x.message; }
-t('Écriture directe dans la table interdite', !!e, 'autorisée !');
+try { await db.query(`insert into teacher_rate_changes (teacher_id,level_id,subject_id,remuneration_mode,percentage,effective_month) values (1,1,1,'percentage',99,'2026-12')`); } catch (x) { e = x.message; }
+t('Écriture directe dans la table interdite (même secrétaire)', !!e, 'autorisée !');
 await db.exec('RESET ROLE');
+const rs = (await db.query(`select gsm_set_teacher_rate(2,1,2,10,null) r`)).rows[0].r;
+t('Secrétaire : peut changer le pourcentage (PC → 10 %)', rs.ok && rs.mode === 'percentage', JSON.stringify(rs));
+const rf = (await db.query(`select gsm_set_teacher_rate(2,1,2,null,100) r`)).rows[0].r;
+t('Secrétaire : peut passer en montant fixe (100 DH par élève)', rf.mode === 'fixed_per_student', JSON.stringify(rf));
+const view = (await db.query(`select gsm_teacher_rates_for_subscription($1) r`, [a.subscription_id])).rows[0].r;
+const pc = view.lines.find((l) => l.subject_id === 2);
+t('Secrétaire : voit le taux en vigueur (100 DH/élève) et peut modifier', view.can_edit === true && pc.mode === 'fixed_per_student' && Number(pc.fixed_amount) === 100, JSON.stringify(pc));
+const audit = (await db.query(`select count(*)::int n from activity_logs where action='pourcentage_prof_modifie'`)).rows[0].n;
+t('Chaque changement est inscrit au journal d’activité', audit >= 2, String(audit));
 
 await loginAs(db, 'ADMIN', 'Admin');
 for (const [p, ok2] of [[-1, false], [101, false]]) {
@@ -66,9 +72,9 @@ if (locked) {
 // Associé
 await loginAs(db, 'ASSOCIE', 'Assoc');
 e = null; try { await db.query(`select gsm_set_teacher_rate(1,1,1,70,null)`); } catch (x) { e = x.message; }
-t('Associé : changement refusé', !!e, 'autorisé !');
+t('Associé : changement refusé', /lecture seule/.test(e || ''), e);
 await db.exec('SET ROLE authenticated');
-rows = (await db.query(`select * from teacher_rate_changes`)).rows;
+const rows = (await db.query(`select * from teacher_rate_changes`)).rows;
 t('Associé : lecture des changements autorisée', rows.length >= 2, String(rows.length));
 await db.exec('RESET ROLE');
 
@@ -81,6 +87,10 @@ const ss = (await db.query(`select subject_id, subject_amount from subscription_
 t('Matières recalculées (250 + 250)', ss.length === 2 && near(ss[0].subject_amount, 250) && near(ss[1].subject_amount, 250), JSON.stringify(ss));
 const up2 = (await db.query(`select gsm_update_subscription($1, $2::int[], 800) r`, [a.subscription_id, [1, 2, 3]])).rows[0].r;
 t('Ajout Français + prix 800 : reste 200 ce mois', near(up2.remaining, 200), JSON.stringify(up2));
+const ls = (await db.query(`select subject_id, remuneration_mode, teacher_percentage, fixed_amount_per_student, teacher_amount from subscription_subjects where subscription_id=$1 order by 1`, [a.subscription_id])).rows;
+t('Changement de prix : vrais taux des profs gardés (Maths 65 %, PC 100 DH/élève, FR 120 DH/élève)',
+  near(ls[0].teacher_percentage, 65) && ls[1].remuneration_mode === 'fixed_per_student' && near(ls[1].fixed_amount_per_student, 100) && near(ls[2].fixed_amount_per_student, 120),
+  JSON.stringify(ls));
 e = null; try { await db.query(`select gsm_update_subscription($1, $2::int[], 500)`, [a.subscription_id, [1, 9]]); } catch (x) { e = x.message; }
 t('Matière hors classe : message clair', /non enseignée en 3ème année collège : Prim/.test(e || ''), e);
 const still = (await db.query(`select count(*)::int n from subscription_subjects where subscription_id=$1`, [a.subscription_id])).rows[0].n;

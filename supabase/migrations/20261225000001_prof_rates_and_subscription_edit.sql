@@ -1,6 +1,6 @@
 -- =====================================================================
 -- GSM Mohammedia — 25 déc. 2026
---   1. Pourcentages des professeurs modifiables par l'administration,
+--   1. Pourcentages des professeurs modifiables par l'administration et la secrétaire,
 --      appliqués à partir du mois en cours (les mois précédents ne changent pas).
 --   2. « Modifier inscription » (matières + prix) en une seule opération côté base :
 --      plus de demi-modification en cas d'erreur, reste à payer du mois juste.
@@ -29,9 +29,9 @@ ALTER TABLE public.teacher_rate_changes ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.teacher_rate_changes FROM anon, authenticated;
 GRANT SELECT ON public.teacher_rate_changes TO authenticated;
 DROP POLICY IF EXISTS teacher_rate_changes_read ON public.teacher_rate_changes;
--- Lecture : administration et associé (lecture seule). La secrétaire ne voit pas les pourcentages.
+-- Lecture : administration, secrétaire (elle peut changer les pourcentages) et associé (lecture seule).
 CREATE POLICY teacher_rate_changes_read ON public.teacher_rate_changes FOR SELECT TO authenticated
-  USING (public.gsm_is_admin() OR public.gsm_role() = 'ASSOCIE');
+  USING (public.gsm_is_staff() OR public.gsm_role() = 'ASSOCIE');
 -- Aucune écriture directe : uniquement via gsm_set_teacher_rate.
 
 CREATE OR REPLACE FUNCTION public.gsm_current_month_ma()
@@ -66,7 +66,9 @@ DECLARE
   last_change public.teacher_rate_changes;
   ts public.teacher_subjects;
 BEGIN
-  u := public.gsm_require_admin();
+  -- Administration et secrétaire ; l'associé reste en lecture seule
+  u := public.gsm_require_staff();
+  IF u.role = 'ASSOCIE' THEN RAISE EXCEPTION 'Compte associé : lecture seule' USING ERRCODE = '42501'; END IF;
   PERFORM public.gsm_assert_month_editable(m || '-01');
   IF p_percentage IS NULL AND p_fixed_amount IS NULL THEN
     RAISE EXCEPTION 'Indiquez un pourcentage ou un montant fixe';
@@ -133,6 +135,52 @@ BEGIN
     'ok', true, 'effective_month', m, 'mode', v_mode,
     'percentage', p_percentage, 'fixed_amount', p_fixed_amount,
     'previous_percentage', v_prev_pct, 'students', v_students);
+END;
+$$;
+
+-- 2 bis. Taux en vigueur pour les matières d'une inscription (administration et secrétaire)
+
+CREATE OR REPLACE FUNCTION public.gsm_teacher_rates_for_subscription(p_subscription_id INT)
+RETURNS JSONB
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  u public.profiles;
+  v_sub public.subscriptions;
+  m TEXT := public.gsm_current_month_ma();
+BEGIN
+  u := public.gsm_require_staff();
+  SELECT * INTO v_sub FROM public.subscriptions WHERE id = p_subscription_id;
+  IF v_sub.id IS NULL THEN RAISE EXCEPTION 'Inscription introuvable'; END IF;
+  RETURN jsonb_build_object(
+    'month', m,
+    'level_id', v_sub.level_id,
+    'can_edit', u.role IN ('ADMIN', 'SECRETAIRE'),
+    'lines', COALESCE((
+      SELECT jsonb_agg(jsonb_build_object(
+        'subject_id', ss.subject_id,
+        'subject_name', sj.name,
+        'teacher_id', ss.teacher_id,
+        'teacher_name', t.full_name,
+        'mode', COALESCE(rc.remuneration_mode, ss.remuneration_mode, 'percentage'),
+        'percentage', CASE WHEN rc.id IS NOT NULL THEN rc.percentage ELSE ss.teacher_percentage END,
+        'fixed_amount', CASE WHEN rc.id IS NOT NULL THEN rc.fixed_amount_per_student ELSE ss.fixed_amount_per_student END
+      ) ORDER BY sj.name)
+      FROM public.subscription_subjects ss
+      JOIN public.subjects sj ON sj.id = ss.subject_id
+      LEFT JOIN public.teachers t ON t.id = ss.teacher_id
+      LEFT JOIN LATERAL (
+        SELECT * FROM public.teacher_rate_changes c
+        WHERE c.teacher_id = ss.teacher_id AND c.subject_id = ss.subject_id
+          AND c.level_id = v_sub.level_id AND c.effective_month <= m
+        ORDER BY c.effective_month DESC LIMIT 1
+      ) rc ON true
+      WHERE ss.subscription_id = v_sub.id
+    ), '[]'::jsonb)
+  );
 END;
 $$;
 
@@ -241,3 +289,5 @@ REVOKE ALL ON FUNCTION public.gsm_update_subscription(INT, INT[], DOUBLE PRECISI
 GRANT EXECUTE ON FUNCTION public.gsm_set_teacher_rate(INT, INT, INT, DOUBLE PRECISION, DOUBLE PRECISION) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.gsm_update_subscription(INT, INT[], DOUBLE PRECISION) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.gsm_current_month_ma() TO authenticated;
+REVOKE ALL ON FUNCTION public.gsm_teacher_rates_for_subscription(INT) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.gsm_teacher_rates_for_subscription(INT) TO authenticated;
