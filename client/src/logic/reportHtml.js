@@ -552,7 +552,7 @@ function moneyPlain(n) {
  * Fiche professeur sur UNE SEULE PAGE A4 :
  *   1. son salaire du mois (et déjà versé / reste à verser),
  *   2. un tableau : chaque groupe avec le nombre d'élèves qui ont payé et sa part,
- *   3. les noms des élèves qui ont payé (les non-payés sont suivis par l'admin, pas sur la fiche), en petit, sur 4 colonnes (taille adaptée pour tenir sur la page).
+ *   3. un diagramme : une barre par groupe avec le nombre d'élèves payés (pas de liste de noms).
  * groups: [{ title, students: [{ name, paid, share }], subtotal }]
  * salary: { amount, paid, remaining } ou null (sans montants)
  */
@@ -561,15 +561,6 @@ export function buildTeacherSalaryPdfHtml({ teacherName, periodLabel, groups = [
   const totalStudents = groups.reduce((a, g) => a + g.students.length, 0);
   const groupCount = groups.length;
   const plural = (n, w) => `${n} ${w}${n > 1 ? 's' : ''}`;
-
-  // Place disponible pour les noms (mm) : page A4 297 − marges 20 − en-tête/salaire/tableau/signatures
-  const fixed = 52 + (withMoney ? 18 : 0) + groupCount * 6.2 + 24;
-  const COLS = 4;
-  const nameRows = groups.reduce((a, g) => a + Math.ceil(g.students.length / COLS), 0);
-  const avail = 297 - 20 - fixed - groupCount * 6.5;
-  const lineMm = nameRows ? Math.min(4.6, avail / nameRows) : 4.6;
-  const showNames = nameRows > 0 && lineMm >= 2.5;
-  const fontPx = Math.max(7, Math.min(11, lineMm * 3.78 * 0.74)).toFixed(1);
 
   const salaryBlock = withMoney
     ? `<div class="sal-box">
@@ -592,14 +583,18 @@ export function buildTeacherSalaryPdfHtml({ teacherName, periodLabel, groups = [
       <tfoot><tr><td>Total</td><td class="c">${totalStudents}</td>${withMoney ? `<td class="r">${moneyPlain(salary.amount)}</td>` : ''}</tr></tfoot>
     </table>`;
 
-  const names = showNames
-    ? groups
-        .map(
-          (g) => `<div class="ng"><div class="ng-t">${esc(g.title)} · ${plural(g.students.length, 'élève')} payé${g.students.length > 1 ? 's' : ''}</div><ol class="ng-l">${g.students
-            .map((st) => `<li>${esc(st.name)}</li>`)
-            .join('')}</ol></div>`,
-        )
-        .join('')
+  // Diagramme : une barre par groupe, longueur = nombre d'élèves payés
+  const maxCount = Math.max(1, ...groups.map((g) => g.students.length));
+  const chart = groups.length
+    ? `<div class="chart"><div class="chart-t">Élèves payés par groupe</div>${groups
+        .map((g) => {
+          const n = g.students.length;
+          const w = Math.max(n ? 6 : 0, Math.round((n / maxCount) * 100));
+          return `<div class="bar-row"><div class="bar-l">${esc(g.title)}</div><div class="bar-track"><div class="bar" style="width:${w}%"><span>${n}</span></div></div>${
+            withMoney ? `<div class="bar-m">${moneyPlain(g.subtotal)}</div>` : ''
+          }</div>`;
+        })
+        .join('')}</div>`
     : '';
 
   const body = `
@@ -610,7 +605,7 @@ export function buildTeacherSalaryPdfHtml({ teacherName, periodLabel, groups = [
     </div>
     ${salaryBlock}
     ${summary}
-    ${names ? `<div class="names">${names}</div>` : ''}
+    ${chart}
     <div class="tp-sign"><div>Signature du professeur</div><div>Cachet et signature du centre</div></div>`;
   return `<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>${esc(teacherName)} — ${esc(periodLabel)}</title>
   <style>
@@ -618,7 +613,7 @@ export function buildTeacherSalaryPdfHtml({ teacherName, periodLabel, groups = [
     * { box-sizing: border-box; }
     html, body { margin: 0; }
     body { font-family: 'Plus Jakarta Sans', 'Segoe UI', Arial, sans-serif; color: #1f1633; font-size: 11px; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-    .page { height: 276mm; overflow: hidden; display: flex; flex-direction: column; }
+    .page { page-break-inside: avoid; break-inside: avoid; }
     .tp-head { border-bottom: 3px solid #4c1c82; padding-bottom: 6px; margin-bottom: 8px; }
     .tp-school { font-size: 10px; letter-spacing: .08em; text-transform: uppercase; color: #6d28d9; font-weight: 700; }
     h1 { margin: 1px 0; font-size: 22px; }
@@ -635,15 +630,16 @@ export function buildTeacherSalaryPdfHtml({ teacherName, periodLabel, groups = [
     .sum tfoot td { font-weight: 800; background: #f3eefb; border-bottom: 0; }
     .sum .c { text-align: center; width: 70px; }
     .sum .r { text-align: right; white-space: nowrap; width: 140px; }
-    .names { flex: 1; min-height: 0; font-size: ${fontPx}px; line-height: ${lineMm.toFixed(2)}mm; }
-    .ng { margin-bottom: 2mm; break-inside: avoid; }
-    .ng-t { font-weight: 700; font-size: 1.05em; color: #4c1c82; border-bottom: 1px solid #e4dcf3; margin-bottom: .6mm; line-height: 1.5; }
-    .ng-l { margin: 0; padding-left: 2.6em; columns: ${COLS}; column-gap: 4mm; }
-    .ng-l li { break-inside: avoid; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .ng-l li::marker { color: #8a83a0; font-size: .9em; }
-    .ng-l li.np { color: #9a93ad; }
+    .chart { margin-top: 4mm; border: 1px solid #e4dcf3; border-radius: 10px; padding: 5mm 6mm; }
+    .chart-t { font-size: 10px; text-transform: uppercase; letter-spacing: .06em; color: #5b5370; font-weight: 700; margin-bottom: 4mm; }
+    .bar-row { display: grid; grid-template-columns: 62mm 1fr auto; align-items: center; gap: 4mm; margin-bottom: 4mm; font-size: 11.5px; }
+    .bar-l { font-weight: 600; }
+    .bar-track { background: #f3eefb; border-radius: 6px; height: 9mm; overflow: hidden; }
+    .bar { height: 100%; background: linear-gradient(90deg, #6224a2, #7c3aed); border-radius: 6px; display: flex; align-items: center; justify-content: flex-end; padding-right: 3mm; min-width: 9mm; }
+    .bar span { color: #fff; font-weight: 800; font-size: 14px; }
+    .bar-m { font-weight: 800; color: #4c1c82; white-space: nowrap; min-width: 26mm; text-align: right; }
     .tp-note { font-size: 9px; color: #5b5370; margin: 1mm 0 0; }
-    .tp-sign { display: flex; gap: 24px; margin-top: auto; padding-top: 4mm; }
+    .tp-sign { display: flex; gap: 24px; margin-top: 18mm; page-break-inside: avoid; }
     .tp-sign div { flex: 1; border-top: 1px solid #b9b0cc; padding-top: 4px; color: #5b5370; font-size: 9.5px; height: 16mm; }
   </style></head><body><div class="page">${body}</div></body></html>`;
 }

@@ -68,7 +68,7 @@ t('PDF : un autre prof n’a aucun groupe', ownerTeacherSections(finPdf, 99).len
 // Fiche PDF sur une page : élèves payés seulement, nombre par groupe, salaire
 const pdf1 = buildTeacherSalaryPdfHtml({ teacherName: 'Prof Manoub', periodLabel: 'décembre 2026', groups, salary: { amount, paid: 0, remaining: amount } });
 t('Fiche : colonne « Élèves payés » et aucun non-payé', pdf1.includes('Élèves payés') && !pdf1.includes('>C<') && !pdf1.includes('pas encore payé'));
-t('Fiche : une seule page (hauteur fixée A4, rien ne déborde)', pdf1.includes('height: 276mm') && pdf1.includes('overflow: hidden'));
+t('Fiche : pas de liste de noms, un diagramme par groupe', !pdf1.includes('<li>') && pdf1.includes('bar-row'));
 const fallback = buildTeacherGroups([{ level_name: '1ère Bac', subject_name: 'Maths', payment_lists: { paid: [{ student_id: 1, full_name: 'A' }], unpaid: [{ student_id: 3, full_name: 'C' }] } }], null, { paidOnly: true });
 t('Sans montants : seuls les élèves de la liste « payé »', fallback.groups[0].students.length === 1 && fallback.groups[0].students[0].name === 'A');
 console.log(`\n${ok} réussis, ${ko} échoués`); if (ko) process.exit(1);
