@@ -3443,3 +3443,25 @@ button.class-card-v2 {
   .is-tilting { transform: none !important; }
 }
 .login-notice{padding:10px 12px;border-radius:10px;background:#fff7ed;border:1px solid #fed7aa;color:#9a3412;font-size:13px;margin-bottom:10px}
+.teacher-rate-input .rate-mode{width:auto;min-width:64px;margin:0;padding:6px 8px;font-size:13px}
+
+/* ===== Micro-animations (boutons, champs, listes) ===== */
+.btn, button.chip, .navlink { transition: transform .15s ease, box-shadow .2s ease, background-color .2s ease, color .2s ease; }
+.btn:active:not(:disabled), button.chip:active { transform: translateY(1px) scale(.97); }
+.btn:focus-visible, .navlink:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid color-mix(in srgb, var(--primary, #6d28d9) 55%, transparent); outline-offset: 2px; }
+input, select, textarea { transition: border-color .2s ease, box-shadow .2s ease; }
+input:focus, select:focus, textarea:focus { box-shadow: 0 0 0 4px color-mix(in srgb, var(--primary, #6d28d9) 14%, transparent); }
+.page-hero { position: relative; overflow: hidden; }
+.page-hero::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(110deg, transparent 30%, rgba(255,255,255,.14) 45%, transparent 60%);
+  transform: translateX(-100%); animation: heroShine 1.4s .3s cubic-bezier(.2,.8,.2,1) 1 forwards;
+}
+@keyframes heroShine { to { transform: translateX(100%); } }
+.table tbody tr { transition: background-color .15s ease; }
+.toast-success, .toast-error { animation: toastIn .35s cubic-bezier(.2,.8,.2,1) backwards; }
+@keyframes toastIn { from { opacity: 0; transform: translateY(-6px) scale(.98); } }
+@media (prefers-reduced-motion: reduce) {
+  .page-hero::after, .toast-success, .toast-error { animation: none !important; }
+  .btn:active:not(:disabled) { transform: none; }
+}

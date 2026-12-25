@@ -5,8 +5,7 @@ import BackButton from '../../components/shared/BackButton';
 import Modal from '../../components/shared/Modal';
 import { useDataRefresh, usePaymentRefresh } from '../../context/DataRefreshContext';
 import { formatMoneyExact as formatMoney } from '../../utils/format';
-import { buildSalaryReportHtml } from '../../logic/salaryReportHtml';
-import { printHtml } from '../../utils/printHtml';
+import { buildTeacherReportPath, generateReportPdf } from '../../utils/reportPdf';
 import { FileDown } from 'lucide-react';
 
 const PAY_STATUS = {
@@ -123,12 +122,7 @@ export default function TeachersPayrollPage({ defaultView = 'remaining', embedde
   async function downloadSlip(teacherId) {
     setErr(null);
     try {
-      const board = await api(`/salaires?month=${month}`);
-      if (!(board.cards || []).some((c) => Number(c.teacher_id) === Number(teacherId))) {
-        setErr('Aucun élève payé ce mois pour ce professeur : pas de fiche à imprimer.');
-        return;
-      }
-      printHtml(buildSalaryReportHtml(board, { teacherId, monthLabel: formatMonthLabel(month) }));
+      await generateReportPdf(buildTeacherReportPath(teacherId, month));
     } catch (e) {
       setErr(e.message || 'Erreur');
     }

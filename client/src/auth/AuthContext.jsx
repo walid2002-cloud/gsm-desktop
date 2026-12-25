@@ -5,6 +5,9 @@ import { isSupabaseMode, supabase } from '../lib/supabase';
 const AuthContext = createContext(null);
 
 const USER_CACHE_KEY = 'gsm_user_cache';
+// Sécurité : déconnexion automatique après une longue inactivité (poste partagé, téléphone perdu…)
+const IDLE_LOGOUT_MS = 2 * 60 * 60 * 1000;
+const ACTIVITY_KEY = 'gsm_last_activity';
 
 function readCachedUser() {
   try {
@@ -91,12 +94,75 @@ export function AuthProvider({ children }) {
     };
   }, []);
 
+  // Inactivité : 2 h sans action → déconnexion (vérifiée aussi au retour sur l'onglet)
+  useEffect(() => {
+    if (!user) return undefined;
+    const mark = () => {
+      try {
+        localStorage.setItem(ACTIVITY_KEY, String(Date.now()));
+      } catch {
+        /* rien */
+      }
+    };
+    const check = async () => {
+      let last = 0;
+      try {
+        last = Number(localStorage.getItem(ACTIVITY_KEY) || 0);
+      } catch {
+        last = 0;
+      }
+      if (last && Date.now() - last > IDLE_LOGOUT_MS) {
+        try {
+          sessionStorage.setItem('gsm_login_notice', 'Déconnexion automatique après 2 heures d’inactivité. Reconnectez-vous.');
+          localStorage.removeItem(ACTIVITY_KEY);
+        } catch {
+          /* rien */
+        }
+        try {
+          if (isSupabaseMode) {
+            const { supabaseLogout } = await import('../api/supabaseApi');
+            await supabaseLogout();
+          }
+        } catch {
+          /* rien */
+        }
+        setToken(null);
+        setUser(null);
+      }
+    };
+    check();
+    mark();
+    let throttle = 0;
+    const onActivity = () => {
+      const now = Date.now();
+      if (now - throttle > 30_000) {
+        throttle = now;
+        mark();
+      }
+    };
+    const events = ['pointerdown', 'keydown', 'scroll', 'touchstart'];
+    events.forEach((ev) => window.addEventListener(ev, onActivity, { passive: true }));
+    const onVisible = () => document.visibilityState === 'visible' && check();
+    document.addEventListener('visibilitychange', onVisible);
+    const timer = setInterval(check, 60_000);
+    return () => {
+      events.forEach((ev) => window.removeEventListener(ev, onActivity));
+      document.removeEventListener('visibilitychange', onVisible);
+      clearInterval(timer);
+    };
+  }, [user]);
+
   const value = useMemo(
     () => ({
       user,
       loading,
       async login(username, password) {
         setToken(null);
+        try {
+          localStorage.setItem(ACTIVITY_KEY, String(Date.now())); // nouvelle connexion = actif maintenant
+        } catch {
+          /* rien */
+        }
         if (isSupabaseMode) {
           const { supabaseLogin } = await import('../api/supabaseApi');
           const data = await supabaseLogin(String(username).trim(), password);

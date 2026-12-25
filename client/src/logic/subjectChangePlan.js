@@ -10,8 +10,9 @@ function nextMonth(ym) {
 }
 
 /**
- * Changement de matières selon les règles v4 déjà en production :
- * 1–14 : 100 % du supplément, 15–25 : 50 %, 26–fin : 100 % qui couvre aussi le mois suivant.
+ * Ajout de matière pour un élève déjà inscrit :
+ * 1–14 : 100 % du supplément, 15–25 : 50 %,
+ * 26–fin : rien ce mois-ci ; la matière est ajoutée tout de suite et payée à partir du mois suivant.
  * « Le mois prochain » ne change rien au mois en cours.
  */
 export function planSubjectSetChange({
@@ -36,12 +37,24 @@ export function planSubjectSetChange({
   let collectNowAmount = 0;
   let monthExpected = next;
   let nextMonthExpected = null;
+  let deferredByRule = false;
+  let ruleName = rule.rule;
+  let ruleLabelText = rule.label;
+  let covered = rule.coveredMonths;
   if (schedule) {
     monthExpected = baseExpected;
+  } else if (increase > 0.009 && rule.rule === 'r3_two_months') {
+    // Après le 25 : aucun supplément ce mois-ci, le nouveau tarif commence le mois suivant
+    monthExpected = baseExpected;
+    deferredByRule = true;
+    ruleName = 'r3_next_month';
+    ruleLabelText = 'Après le 25 : rien à payer ce mois-ci, la matière est payée à partir du mois suivant';
+    covered = [];
   } else if (increase > 0.009) {
     collectNowAmount = roundMoney(increase * rule.factor);
     monthExpected = roundMoney(baseExpected + collectNowAmount);
-    if (rule.rule === 'r3_two_months') nextMonthExpected = current;
+  } else if (rule.rule === 'r3_two_months') {
+    monthExpected = baseExpected;
   }
 
   const freeze = monthsBefore(monthOf(startDate), schedule ? effectiveMonth : month).map((m) => ({
@@ -55,7 +68,7 @@ export function planSubjectSetChange({
 
   return {
     schedule,
-    deferredByRule: false,
+    deferredByRule,
     effectiveMonth,
     currentPrice: current,
     nextPrice: next,
@@ -63,9 +76,9 @@ export function planSubjectSetChange({
     monthExpected,
     nextMonthExpected,
     freeze,
-    rule: rule.rule,
-    ruleLabel: rule.label,
-    coveredMonths: schedule ? [] : rule.coveredMonths,
+    rule: ruleName,
+    ruleLabel: ruleLabelText,
+    coveredMonths: schedule ? [] : covered,
   };
 }
 

@@ -4,7 +4,8 @@
 import { supabase, supabaseUrl, supabaseAnonKey } from '../lib/supabase';
 import { buildSalaryBoard, getTeacherPaymentSummary, teacherPayrollSynthesis, teacherPayrollDetailLines, monthToPeriod } from '../logic/teacherPayroll.js';
 import { buildClassPaymentTracking } from '../logic/classTracking.js';
-import { buildClassReportHtml, buildCenterReportHtml, buildTeacherReportHtml } from '../logic/reportHtml.js';
+import { buildClassReportHtml, buildCenterReportHtml, buildTeacherReportHtml, buildTeacherSalaryPdfHtml } from '../logic/reportHtml.js';
+import { buildTeacherGroups } from '../logic/teacherSheet.js';
 import { formatMonthLabel } from '../utils/month.js';
 import { previewStudentsFromRows, buildCommitPayload } from '../logic/importStudents.js';
 import { buildWhatsAppPayload } from '../logic/whatsapp.js';
@@ -1518,44 +1519,22 @@ export async function supabaseApi(path, options = {}) {
       },
     });
   }
-  // —— Pourcentages des professeurs (administration uniquement) ——
+  // —— Pourcentages des professeurs (administration et secrétaire) ——
   if (parts[0] === 'subscriptions' && /^\d+$/.test(parts[1] || '') && parts[2] === 'teacher-rates' && method === 'GET') {
     const user = await meRole();
-    if (user.role !== 'ADMIN') errFrom({ message: 'Réservé aux administrateurs', code: '42501' });
-    const sid = Number(parts[1]);
-    const { data: sub, error } = await supabase.from('subscriptions').select('id, level_id').eq('id', sid).single();
-    if (error) errFrom(error);
-    const [lines, teachers, subjectsRes, changes] = await Promise.all([
-      rpc('gsm_subscription_subjects_admin', { p_subscription_id: sid }),
-      rpc('gsm_teachers_admin', {}),
-      supabase.from('subjects').select('id, name'),
-      fetchRateChanges(),
-    ]);
-    const month = new Date().toISOString().slice(0, 7);
-    const probe = await supabase.from('teacher_rate_changes').select('id').limit(1);
-    const unavailable = !!probe.error;
-    const tName = Object.fromEntries((teachers || []).map((t) => [Number(t.id), t.full_name]));
-    const sName = Object.fromEntries((subjectsRes.data || []).map((x) => [Number(x.id), x.name]));
-    const effective = applyRateChanges(lines || [], sub.level_id, `${month}-01`, changes);
-    return {
-      month,
-      unavailable,
-      level_id: sub.level_id,
-      lines: effective.map((l) => ({
-        subject_id: l.subject_id,
-        subject_name: sName[Number(l.subject_id)] || 'Matière',
-        teacher_id: l.teacher_id,
-        teacher_name: l.teacher_id ? tName[Number(l.teacher_id)] || `Professeur ${l.teacher_id}` : null,
-        mode: l.remuneration_mode || 'percentage',
-        percentage: l.teacher_percentage != null ? Number(l.teacher_percentage) : null,
-        fixed_amount: l.fixed_amount_per_student != null ? Number(l.fixed_amount_per_student) : null,
-        subject_amount: Number(l.subject_amount || 0),
-      })),
-    };
+    if (user.role !== 'ADMIN' && user.role !== 'SECRETAIRE') errFrom({ message: 'Réservé à l’administration et au secrétariat', code: '42501' });
+    const { data, error } = await supabase.rpc('gsm_teacher_rates_for_subscription', { p_subscription_id: Number(parts[1]) });
+    if (error) {
+      if (/gsm_teacher_rates_for_subscription|PGRST202|42883|teacher_rate_changes/.test(`${error.message} ${error.code}`)) {
+        return { unavailable: true, lines: [] };
+      }
+      errFrom(error);
+    }
+    return data;
   }
   if (pathname === '/teacher-rates' && method === 'POST') {
     const user = await meRole();
-    if (user.role !== 'ADMIN') errFrom({ message: 'Réservé aux administrateurs', code: '42501' });
+    if (user.role !== 'ADMIN' && user.role !== 'SECRETAIRE') errFrom({ message: 'Réservé à l’administration et au secrétariat', code: '42501' });
     const res = await rpc('gsm_set_teacher_rate', {
       p_teacher_id: Number(body.teacher_id),
       p_level_id: Number(body.level_id),
@@ -2095,7 +2074,39 @@ export async function supabaseApi(path, options = {}) {
       const month = query.month || new Date().toISOString().slice(0, 7);
       const levelId = query.level_id ? Number(query.level_id) : null;
       const subjectId = query.subject_id ? Number(query.subject_id) : null;
+      const user = await meRole();
       const pack = await teacherReportPack(teacherId, month, { levelId, subjectId });
+      const safeTeacher = String(pack.teacher.full_name || teacherId).replace(/[^\wÀ-ÿ]+/g, '_');
+      // Fiche simple : tous ses élèves, groupe par groupe (classe — matière), et son salaire
+      if (user.role === 'ADMIN' || user.role === 'ASSOCIE') {
+        const fin = await adminFinance(month);
+        const board = buildSalaryBoard(month, payrollCtxFromFinance(fin));
+        const card = (board.cards || []).find((c) => Number(c.teacher_id) === teacherId);
+        const scoped = !!(levelId || subjectId);
+        const { groups, amount } = buildTeacherGroups(pack.sections || [], card?.lines || [], { scoped });
+        const html = buildTeacherSalaryPdfHtml({
+          teacherName: pack.teacher.full_name,
+          periodLabel: formatMonthLabel(month) + (pack.scope_label ? ` · ${pack.scope_label}` : ''),
+          groups,
+          salary: {
+            amount,
+            paid: scoped ? 0 : Number(card?.paid || 0),
+            remaining: scoped ? amount : Math.max(0, Math.round((amount - Number(card?.paid || 0)) * 100) / 100),
+          },
+        });
+        return { __html: html, filename: `GSM_prof_${safeTeacher}_${month}.pdf` };
+      }
+      if (user.role === 'SECRETAIRE') {
+        // Secrétaire : mêmes groupes, tous les noms, sans montants
+        const { groups } = buildTeacherGroups(pack.sections || [], null);
+        const html = buildTeacherSalaryPdfHtml({
+          teacherName: pack.teacher.full_name,
+          periodLabel: formatMonthLabel(month),
+          groups,
+          salary: null,
+        });
+        return { __html: html, filename: `GSM_prof_${safeTeacher}_${month}.pdf` };
+      }
       const html = buildTeacherReportHtml({
         school_name: 'GSM Mohammedia',
         teacher: pack.teacher,

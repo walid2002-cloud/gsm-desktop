@@ -18,7 +18,8 @@ function monthLabel(m) {
  */
 export default function TeacherRatesBox({ subscriptionId }) {
   const { user } = useAuth();
-  const isAdmin = user?.role === 'ADMIN';
+  const isAdmin = user?.role === 'ADMIN' || user?.role === 'SECRETAIRE'; // peut voir et modifier
+  const [modes, setModes] = useState({});
   const [data, setData] = useState(null);
   const [draft, setDraft] = useState({});
   const [busy, setBusy] = useState(null);
@@ -31,10 +32,13 @@ export default function TeacherRatesBox({ subscriptionId }) {
       .then((d) => {
         setData(d);
         const next = {};
+        const nextModes = {};
         for (const l of d.lines || []) {
           next[l.subject_id] = l.mode === 'fixed_per_student' ? String(l.fixed_amount ?? '') : String(l.percentage ?? '');
+          nextModes[l.subject_id] = l.mode === 'fixed_per_student' ? 'fixed_per_student' : 'percentage';
         }
         setDraft(next);
+        setModes(nextModes);
       })
       .catch((e) => {
         const m = String(e.message || '');
@@ -54,9 +58,10 @@ export default function TeacherRatesBox({ subscriptionId }) {
     setErr(null);
     setMsg(null);
     const raw = draft[line.subject_id];
+    const mode = modes[line.subject_id] || line.mode;
     const value = Number(String(raw).replace(',', '.'));
-    if (raw === '' || !Number.isFinite(value)) return setErr('Valeur invalide.');
-    if (line.mode !== 'fixed_per_student' && (value < 0 || value > 100)) return setErr('Le pourcentage doit être entre 0 et 100.');
+    if (raw === '' || !Number.isFinite(value) || value < 0) return setErr('Valeur invalide.');
+    if (mode !== 'fixed_per_student' && value > 100) return setErr('Le pourcentage doit être entre 0 et 100.');
     setBusy(line.subject_id);
     try {
       const res = await api('/teacher-rates', {
@@ -65,11 +70,11 @@ export default function TeacherRatesBox({ subscriptionId }) {
           teacher_id: line.teacher_id,
           level_id: data.level_id,
           subject_id: line.subject_id,
-          ...(line.mode === 'fixed_per_student' ? { fixed_amount: value } : { percentage: value }),
+          ...(mode === 'fixed_per_student' ? { fixed_amount: value } : { percentage: value }),
         },
       });
       setMsg(
-        `${line.teacher_name} · ${line.subject_name} : ${line.mode === 'fixed_per_student' ? formatMoney(value) + ' par élève' : value + ' %'} à partir de ${monthLabel(res.effective_month)} (${res.students} élève${res.students > 1 ? 's' : ''}).`
+        `${line.teacher_name} · ${line.subject_name} : ${mode === 'fixed_per_student' ? formatMoney(value) + ' par élève' : value + ' %'} à partir de ${monthLabel(res.effective_month)} (${res.students} élève${res.students > 1 ? 's' : ''}).`
       );
       load();
     } catch (e) {
@@ -86,7 +91,7 @@ export default function TeacherRatesBox({ subscriptionId }) {
         <div>
           <strong>Pourcentages des professeurs</strong>
           <p className="muted">
-            Visible uniquement par l’administration. Un changement s’applique à tous les élèves du professeur dans
+            Administration et secrétariat. Pourcentage (ex. 10 %) ou montant fixe par élève (ex. 100 DH). Un changement s’applique à tous les élèves du professeur dans
             cette matière et cette classe, à partir de {monthLabel(data?.month)} ; les mois précédents ne changent pas.
           </p>
         </div>
@@ -102,9 +107,11 @@ export default function TeacherRatesBox({ subscriptionId }) {
       {data && !data.unavailable && (
         <div className="teacher-rates-list">
           {(data.lines || []).map((line) => {
-            const fixed = line.mode === 'fixed_per_student';
-            const original = fixed ? String(line.fixed_amount ?? '') : String(line.percentage ?? '');
-            const changed = draft[line.subject_id] !== original;
+            const mode = modes[line.subject_id] || line.mode;
+            const fixed = mode === 'fixed_per_student';
+            const origMode = line.mode === 'fixed_per_student' ? 'fixed_per_student' : 'percentage';
+            const original = origMode === 'fixed_per_student' ? String(line.fixed_amount ?? '') : String(line.percentage ?? '');
+            const changed = draft[line.subject_id] !== original || mode !== origMode;
             return (
               <div key={line.subject_id} className="teacher-rate-row">
                 <div className="teacher-rate-who">
@@ -123,7 +130,20 @@ export default function TeacherRatesBox({ subscriptionId }) {
                     disabled={!line.teacher_id || busy != null}
                     onChange={(e) => setDraft((d) => ({ ...d, [line.subject_id]: e.target.value }))}
                   />
-                  <span className="unit">{fixed ? 'DH/élève' : '%'}</span>
+                  <select
+                    className="rate-mode"
+                    aria-label={`Type de rémunération ${line.subject_name}`}
+                    value={mode}
+                    disabled={!line.teacher_id || busy != null}
+                    onChange={(e) => {
+                      const v = e.target.value;
+                      setModes((m) => ({ ...m, [line.subject_id]: v }));
+                      setDraft((d) => ({ ...d, [line.subject_id]: v === origMode ? original : '' }));
+                    }}
+                  >
+                    <option value="percentage">%</option>
+                    <option value="fixed_per_student">DH / élève</option>
+                  </select>
                 </div>
                 <button
                   type="button"

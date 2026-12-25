@@ -542,6 +542,120 @@ export function buildTeacherReportHtml(data) {
   });
 }
 
+function moneyPlain(n) {
+  const x = Math.round(Number(n || 0) * 100) / 100;
+  const digits = Number.isInteger(x) ? 0 : 2;
+  return `${x.toLocaleString('fr-FR', { minimumFractionDigits: digits, maximumFractionDigits: 2 }).replace(/[\u202f\u00a0]/g, ' ')} DH`;
+}
+
+/**
+ * Fiche professeur simple : son salaire, puis ses élèves groupe par groupe.
+ * groups: [{ title, students: [{ name, paid, share }] , subtotal }]
+ * salary: { amount, paid, remaining } ou null (compte secrétaire : sans montants)
+ */
+export function buildTeacherSalaryPdfHtml({ teacherName, periodLabel, groups = [], salary = null, schoolName = 'GSM Mohammedia' }) {
+  const withMoney = !!salary;
+  const totalStudents = groups.reduce((a, g) => a + g.students.length, 0);
+  const groupCount = groups.length;
+  const salaryBlock = withMoney
+    ? `<div class="sal-box">
+        <div class="sal-main"><div class="sal-l">Salaire du mois</div><div class="sal-v">${moneyPlain(salary.amount)}</div></div>
+        ${Number(salary.paid) > 0 ? `<div><div class="sal-l">Déjà versé</div><div class="sal-v2">${moneyPlain(salary.paid)}</div></div>
+        <div><div class="sal-l">Reste à verser</div><div class="sal-v2">${moneyPlain(salary.remaining)}</div></div>` : ''}
+      </div>`
+    : '';
+  const groupHtml = groups
+    .map((g) => {
+      const paidCount = g.students.filter((st) => Number(st.paid) > 0).length;
+      const rows = g.students
+        .map((st, i) => {
+          const hasPaid = Number(st.paid) > 0;
+          return `<tr${withMoney && !hasPaid ? ' class="np"' : ''}><td class="n">${i + 1}</td><td>${esc(st.name)}</td>${
+            withMoney
+              ? `<td class="r">${hasPaid ? moneyPlain(st.paid) : '—'}</td><td class="r">${hasPaid ? `<strong>${moneyPlain(st.share)}</strong>` : '—'}</td>`
+              : ''
+          }</tr>`;
+        })
+        .join('');
+      const count = `${g.students.length} élève${g.students.length > 1 ? 's' : ''}${withMoney ? ` · ${paidCount} ont payé` : ''}`;
+      return `<div class="grp">
+        <h2 class="grp-title">${esc(g.title)} <span>${count}</span></h2>
+        <table class="grp-table">
+          <thead><tr><th class="n">#</th><th>Élève</th>${withMoney ? '<th class="r">Payé ce mois</th><th class="r">Part du professeur</th>' : ''}</tr></thead>
+          <tbody>${rows || `<tr><td colspan="${withMoney ? 4 : 2}">Aucun élève</td></tr>`}</tbody>
+          ${withMoney ? `<tfoot><tr><td colspan="3">Sous-total ${esc(g.title)}</td><td class="r"><strong>${moneyPlain(g.subtotal)}</strong></td></tr></tfoot>` : ''}
+        </table>
+      </div>`;
+    })
+    .join('');
+  const body = `
+    <div class="tp-head">
+      <div>
+        <div class="tp-school">${esc(schoolName)}</div>
+        <h1>${esc(teacherName)}</h1>
+        <div class="tp-period">${esc(periodLabel)} · ${totalStudents} élève${totalStudents > 1 ? 's' : ''} · ${groupCount} groupe${groupCount > 1 ? 's' : ''}</div>
+      </div>
+    </div>
+    ${salaryBlock}
+    ${groupHtml || '<p>Aucun élève pour ce professeur.</p>'}
+    ${withMoney ? '<p class="tp-note">« — » : pas encore payé ce mois, ne compte pas dans le salaire.</p>' : ''}
+    ${withMoney ? `<div class="tp-total"><span>Total = salaire du mois</span><strong>${moneyPlain(salary.amount)}</strong></div>` : ''}
+    <div class="tp-sign"><div>Signature du professeur</div><div>Cachet et signature du centre</div></div>`;
+  return `<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>${esc(teacherName)} — ${esc(periodLabel)}</title>
+  <style>
+    @page { size: A4; margin: 14mm 12mm; }
+    * { box-sizing: border-box; }
+    body { font-family: 'Plus Jakarta Sans', 'Segoe UI', Arial, sans-serif; color: #1f1633; margin: 0; font-size: 12px; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    .tp-head { border-bottom: 3px solid #4c1c82; padding-bottom: 10px; margin-bottom: 14px; }
+    .tp-school { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: #6d28d9; font-weight: 700; }
+    h1 { margin: 2px 0 2px; font-size: 24px; }
+    .tp-period { color: #5b5370; font-size: 12px; }
+    .sal-box { display: flex; gap: 10px; margin-bottom: 16px; }
+    .sal-box > div { flex: 1; border: 1px solid #d9cff0; border-radius: 10px; padding: 10px 14px; }
+    .sal-box .sal-main { flex: 1.4; background: #4c1c82; color: #fff; border-color: #4c1c82; }
+    .sal-l { font-size: 10px; text-transform: uppercase; letter-spacing: .06em; opacity: .85; }
+    .sal-v { font-size: 26px; font-weight: 800; margin-top: 2px; }
+    .sal-v2 { font-size: 17px; font-weight: 700; margin-top: 4px; }
+    .grp { margin-bottom: 14px; page-break-inside: auto; }
+    .grp-title { font-size: 14px; margin: 0 0 6px; padding: 6px 10px; background: #f3eefb; border-left: 4px solid #6d28d9; border-radius: 4px; display: flex; justify-content: space-between; }
+    .grp-title span { font-size: 11px; color: #5b5370; font-weight: 600; }
+    .grp-table { width: 100%; border-collapse: collapse; }
+    .grp-table th { text-align: left; font-size: 10px; text-transform: uppercase; letter-spacing: .05em; color: #5b5370; border-bottom: 1px solid #d9cff0; padding: 5px 8px; }
+    .grp-table td { padding: 5px 8px; border-bottom: 1px solid #f0ebf8; }
+    .grp-table tr { page-break-inside: avoid; }
+    .grp-table .n { width: 32px; color: #8a83a0; }
+    .grp-table .r { text-align: right; white-space: nowrap; }
+    .grp-table tfoot td { background: #faf7ff; font-weight: 600; border-bottom: 0; }
+    .grp-table tr.np td { color: #8a83a0; }
+    .tp-note { font-size: 10.5px; color: #5b5370; margin: 4px 0 0; }
+    .tp-total { display: flex; justify-content: space-between; align-items: center; margin-top: 10px; padding: 10px 14px; border: 2px solid #4c1c82; border-radius: 10px; font-size: 14px; }
+    .tp-total strong { font-size: 20px; color: #4c1c82; }
+    .tp-sign { display: flex; gap: 30px; margin-top: 34px; page-break-inside: avoid; }
+    .tp-sign div { flex: 1; border-top: 1px solid #b9b0cc; padding-top: 6px; color: #5b5370; font-size: 10.5px; height: 50px; }
+  </style></head><body>${body}</body></html>`;
+}
+
+/** Regroupe les lignes de salaire d'un professeur par classe et matière (élève compté une fois par groupe). */
+export function groupSalaryLines(lines = []) {
+  const groups = new Map();
+  for (const line of lines) {
+    const title = `${line.level_name || '—'} — ${line.subject_name || 'Matière'}`;
+    if (!groups.has(title)) groups.set(title, new Map());
+    const g = groups.get(title);
+    const key = String(line.student_id ?? line.student_name);
+    const cur = g.get(key) || { name: line.student_name, paid: 0, share: 0 };
+    cur.paid += Number(line.subject_pool || 0);
+    cur.share += Number(line.teacher_share || 0);
+    g.set(key, cur);
+  }
+  return [...groups.entries()]
+    .sort((a, b) => a[0].localeCompare(b[0], 'fr'))
+    .map(([title, map]) => {
+      const students = [...map.values()].sort((a, b) => String(a.name).localeCompare(String(b.name), 'fr', { sensitivity: 'base' }));
+      return { title, students, subtotal: Math.round(students.reduce((a, x) => a + x.share, 0) * 100) / 100 };
+    });
+}
+
 export function buildCenterReportHtml(data) {
   const logo = data.logoDataUri || null;
   const classes = data.classes || [];
