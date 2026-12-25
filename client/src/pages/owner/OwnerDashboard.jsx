@@ -124,7 +124,7 @@ function Confetti({ burst }) {
         x: Math.round((Math.random() - 0.5) * 340),
         y: Math.round(-80 - Math.random() * 160),
         r: Math.round(Math.random() * 360),
-        c: ['#fdb944', '#fa3970', '#524efd', '#ffffff'][i % 4],
+        c: ['#c9a7f0', '#a855f7', '#6224a2', '#ffffff'][i % 4],
         d: (Math.random() * 0.25).toFixed(2),
       })),
     // nouvelles positions à chaque salve
@@ -145,7 +145,7 @@ function Confetti({ burst }) {
 }
 
 /* ---------- donut ---------- */
-const PART_COLORS = { gain: '#fdb944', salaries: '#2447d8', out: '#c42b12' };
+const PART_COLORS = { gain: '#7c3aed', salaries: '#2563eb', out: '#dc2626' };
 function Donut({ parts, keepPer100 }) {
   const total = parts.reduce((a, p) => a + p.value, 0) || 1;
   const R = 70;
