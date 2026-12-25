@@ -4,7 +4,7 @@
  * @param sections teacherReportPack().sections (payment_lists paid / unpaid / overdue_over_month)
  * @param lines lignes de la carte salaire du professeur (buildSalaryBoard), null = sans montants
  */
-export function buildTeacherGroups(sections = [], lines = null, { scoped = false } = {}) {
+export function buildTeacherGroups(sections = [], lines = null, { scoped = false, paidOnly = false } = {}) {
   const withMoney = Array.isArray(lines);
   const nameOf = (st) => st.full_name || st.student_name || st.name || 'Élève';
   const byName = (a, b) => String(a.name).localeCompare(String(b.name), 'fr', { sensitivity: 'base' });
@@ -21,13 +21,15 @@ export function buildTeacherGroups(sections = [], lines = null, { scoped = false
     const lists = sec.payment_lists || {};
     const seen = new Set();
     const students = [];
-    for (const st of [...(lists.paid || []), ...(lists.unpaid || []), ...(lists.overdue_over_month || [])]) {
+    const pool = paidOnly && !withMoney ? [...(lists.paid || [])] : [...(lists.paid || []), ...(lists.unpaid || []), ...(lists.overdue_over_month || [])];
+    for (const st of pool) {
       const id = Number(st.student_id ?? st.id);
       if (seen.has(id)) continue;
       seen.add(id);
       const k = `${sec.level_name}|${sec.subject_name}|${id}`;
       const mm = money.get(k);
       if (mm) used.add(k);
+      if (paidOnly && withMoney && !(mm && mm.paid > 0)) continue;
       students.push(withMoney ? { name: nameOf(st), paid: mm ? mm.paid : 0, share: mm ? mm.share : 0 } : { name: nameOf(st) });
     }
     students.sort(byName);

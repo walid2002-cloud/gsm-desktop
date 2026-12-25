@@ -549,90 +549,103 @@ function moneyPlain(n) {
 }
 
 /**
- * Fiche professeur simple : son salaire, puis ses élèves groupe par groupe.
- * groups: [{ title, students: [{ name, paid, share }] , subtotal }]
- * salary: { amount, paid, remaining } ou null (compte secrétaire : sans montants)
+ * Fiche professeur sur UNE SEULE PAGE A4 :
+ *   1. son salaire du mois (et déjà versé / reste à verser),
+ *   2. un tableau : chaque groupe avec le nombre d'élèves qui ont payé et sa part,
+ *   3. les noms des élèves qui ont payé (les non-payés sont suivis par l'admin, pas sur la fiche), en petit, sur 4 colonnes (taille adaptée pour tenir sur la page).
+ * groups: [{ title, students: [{ name, paid, share }], subtotal }]
+ * salary: { amount, paid, remaining } ou null (sans montants)
  */
 export function buildTeacherSalaryPdfHtml({ teacherName, periodLabel, groups = [], salary = null, schoolName = 'GSM Mohammedia' }) {
   const withMoney = !!salary;
   const totalStudents = groups.reduce((a, g) => a + g.students.length, 0);
   const groupCount = groups.length;
+  const plural = (n, w) => `${n} ${w}${n > 1 ? 's' : ''}`;
+
+  // Place disponible pour les noms (mm) : page A4 297 − marges 20 − en-tête/salaire/tableau/signatures
+  const fixed = 52 + (withMoney ? 18 : 0) + groupCount * 6.2 + 24;
+  const COLS = 4;
+  const nameRows = groups.reduce((a, g) => a + Math.ceil(g.students.length / COLS), 0);
+  const avail = 297 - 20 - fixed - groupCount * 6.5;
+  const lineMm = nameRows ? Math.min(4.6, avail / nameRows) : 4.6;
+  const showNames = nameRows > 0 && lineMm >= 2.5;
+  const fontPx = Math.max(7, Math.min(11, lineMm * 3.78 * 0.74)).toFixed(1);
+
   const salaryBlock = withMoney
     ? `<div class="sal-box">
         <div class="sal-main"><div class="sal-l">Salaire du mois</div><div class="sal-v">${moneyPlain(salary.amount)}</div></div>
-        ${Number(salary.paid) > 0 ? `<div><div class="sal-l">Déjà versé</div><div class="sal-v2">${moneyPlain(salary.paid)}</div></div>
-        <div><div class="sal-l">Reste à verser</div><div class="sal-v2">${moneyPlain(salary.remaining)}</div></div>` : ''}
+        <div><div class="sal-l">Déjà versé</div><div class="sal-v2">${moneyPlain(salary.paid || 0)}</div></div>
+        <div><div class="sal-l">Reste à verser</div><div class="sal-v2">${moneyPlain(salary.remaining ?? salary.amount)}</div></div>
       </div>`
     : '';
-  const groupHtml = groups
+
+  const summaryRows = groups
     .map((g) => {
-      const paidCount = g.students.filter((st) => Number(st.paid) > 0).length;
-      const rows = g.students
-        .map((st, i) => {
-          const hasPaid = Number(st.paid) > 0;
-          return `<tr${withMoney && !hasPaid ? ' class="np"' : ''}><td class="n">${i + 1}</td><td>${esc(st.name)}</td>${
-            withMoney
-              ? `<td class="r">${hasPaid ? moneyPlain(st.paid) : '—'}</td><td class="r">${hasPaid ? `<strong>${moneyPlain(st.share)}</strong>` : '—'}</td>`
-              : ''
-          }</tr>`;
-        })
-        .join('');
-      const count = `${g.students.length} élève${g.students.length > 1 ? 's' : ''}${withMoney ? ` · ${paidCount} ont payé` : ''}`;
-      return `<div class="grp">
-        <h2 class="grp-title">${esc(g.title)} <span>${count}</span></h2>
-        <table class="grp-table">
-          <thead><tr><th class="n">#</th><th>Élève</th>${withMoney ? '<th class="r">Payé ce mois</th><th class="r">Part du professeur</th>' : ''}</tr></thead>
-          <tbody>${rows || `<tr><td colspan="${withMoney ? 4 : 2}">Aucun élève</td></tr>`}</tbody>
-          ${withMoney ? `<tfoot><tr><td colspan="3">Sous-total ${esc(g.title)}</td><td class="r"><strong>${moneyPlain(g.subtotal)}</strong></td></tr></tfoot>` : ''}
-        </table>
-      </div>`;
+      return `<tr><td>${esc(g.title)}</td><td class="c"><strong>${g.students.length}</strong></td>${
+        withMoney ? `<td class="r"><strong>${moneyPlain(g.subtotal)}</strong></td>` : ''
+      }</tr>`;
     })
     .join('');
+  const summary = `<table class="sum">
+      <thead><tr><th>Groupe</th><th class="c">Élèves payés</th>${withMoney ? '<th class="r">Part du professeur</th>' : ''}</tr></thead>
+      <tbody>${summaryRows || `<tr><td colspan="${withMoney ? 3 : 2}">Aucun élève payé ce mois</td></tr>`}</tbody>
+      <tfoot><tr><td>Total</td><td class="c">${totalStudents}</td>${withMoney ? `<td class="r">${moneyPlain(salary.amount)}</td>` : ''}</tr></tfoot>
+    </table>`;
+
+  const names = showNames
+    ? groups
+        .map(
+          (g) => `<div class="ng"><div class="ng-t">${esc(g.title)} · ${plural(g.students.length, 'élève')} payé${g.students.length > 1 ? 's' : ''}</div><ol class="ng-l">${g.students
+            .map((st) => `<li>${esc(st.name)}</li>`)
+            .join('')}</ol></div>`,
+        )
+        .join('')
+    : '';
+
   const body = `
     <div class="tp-head">
-      <div>
-        <div class="tp-school">${esc(schoolName)}</div>
-        <h1>${esc(teacherName)}</h1>
-        <div class="tp-period">${esc(periodLabel)} · ${totalStudents} élève${totalStudents > 1 ? 's' : ''} · ${groupCount} groupe${groupCount > 1 ? 's' : ''}</div>
-      </div>
+      <div class="tp-school">${esc(schoolName)}</div>
+      <h1>${esc(teacherName)}</h1>
+      <div class="tp-period">${esc(periodLabel)} · ${plural(totalStudents, 'élève')} payé${totalStudents > 1 ? 's' : ''} · ${plural(groupCount, 'groupe')}</div>
     </div>
     ${salaryBlock}
-    ${groupHtml || '<p>Aucun élève pour ce professeur.</p>'}
-    ${withMoney ? '<p class="tp-note">« — » : pas encore payé ce mois, ne compte pas dans le salaire.</p>' : ''}
-    ${withMoney ? `<div class="tp-total"><span>Total = salaire du mois</span><strong>${moneyPlain(salary.amount)}</strong></div>` : ''}
+    ${summary}
+    ${names ? `<div class="names">${names}</div>` : ''}
     <div class="tp-sign"><div>Signature du professeur</div><div>Cachet et signature du centre</div></div>`;
   return `<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>${esc(teacherName)} — ${esc(periodLabel)}</title>
   <style>
-    @page { size: A4; margin: 14mm 12mm; }
+    @page { size: A4; margin: 10mm; }
     * { box-sizing: border-box; }
-    body { font-family: 'Plus Jakarta Sans', 'Segoe UI', Arial, sans-serif; color: #1f1633; margin: 0; font-size: 12px; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-    .tp-head { border-bottom: 3px solid #4c1c82; padding-bottom: 10px; margin-bottom: 14px; }
-    .tp-school { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: #6d28d9; font-weight: 700; }
-    h1 { margin: 2px 0 2px; font-size: 24px; }
-    .tp-period { color: #5b5370; font-size: 12px; }
-    .sal-box { display: flex; gap: 10px; margin-bottom: 16px; }
-    .sal-box > div { flex: 1; border: 1px solid #d9cff0; border-radius: 10px; padding: 10px 14px; }
+    html, body { margin: 0; }
+    body { font-family: 'Plus Jakarta Sans', 'Segoe UI', Arial, sans-serif; color: #1f1633; font-size: 11px; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    .page { height: 276mm; overflow: hidden; display: flex; flex-direction: column; }
+    .tp-head { border-bottom: 3px solid #4c1c82; padding-bottom: 6px; margin-bottom: 8px; }
+    .tp-school { font-size: 10px; letter-spacing: .08em; text-transform: uppercase; color: #6d28d9; font-weight: 700; }
+    h1 { margin: 1px 0; font-size: 22px; }
+    .tp-period { color: #5b5370; font-size: 11px; }
+    .sal-box { display: flex; gap: 8px; margin-bottom: 8px; }
+    .sal-box > div { flex: 1; border: 1px solid #d9cff0; border-radius: 8px; padding: 7px 12px; }
     .sal-box .sal-main { flex: 1.4; background: #4c1c82; color: #fff; border-color: #4c1c82; }
-    .sal-l { font-size: 10px; text-transform: uppercase; letter-spacing: .06em; opacity: .85; }
-    .sal-v { font-size: 26px; font-weight: 800; margin-top: 2px; }
-    .sal-v2 { font-size: 17px; font-weight: 700; margin-top: 4px; }
-    .grp { margin-bottom: 14px; page-break-inside: auto; }
-    .grp-title { font-size: 14px; margin: 0 0 6px; padding: 6px 10px; background: #f3eefb; border-left: 4px solid #6d28d9; border-radius: 4px; display: flex; justify-content: space-between; }
-    .grp-title span { font-size: 11px; color: #5b5370; font-weight: 600; }
-    .grp-table { width: 100%; border-collapse: collapse; }
-    .grp-table th { text-align: left; font-size: 10px; text-transform: uppercase; letter-spacing: .05em; color: #5b5370; border-bottom: 1px solid #d9cff0; padding: 5px 8px; }
-    .grp-table td { padding: 5px 8px; border-bottom: 1px solid #f0ebf8; }
-    .grp-table tr { page-break-inside: avoid; }
-    .grp-table .n { width: 32px; color: #8a83a0; }
-    .grp-table .r { text-align: right; white-space: nowrap; }
-    .grp-table tfoot td { background: #faf7ff; font-weight: 600; border-bottom: 0; }
-    .grp-table tr.np td { color: #8a83a0; }
-    .tp-note { font-size: 10.5px; color: #5b5370; margin: 4px 0 0; }
-    .tp-total { display: flex; justify-content: space-between; align-items: center; margin-top: 10px; padding: 10px 14px; border: 2px solid #4c1c82; border-radius: 10px; font-size: 14px; }
-    .tp-total strong { font-size: 20px; color: #4c1c82; }
-    .tp-sign { display: flex; gap: 30px; margin-top: 34px; page-break-inside: avoid; }
-    .tp-sign div { flex: 1; border-top: 1px solid #b9b0cc; padding-top: 6px; color: #5b5370; font-size: 10.5px; height: 50px; }
-  </style></head><body>${body}</body></html>`;
+    .sal-l { font-size: 9.5px; text-transform: uppercase; letter-spacing: .06em; opacity: .85; }
+    .sal-v { font-size: 24px; font-weight: 800; }
+    .sal-v2 { font-size: 16px; font-weight: 700; margin-top: 3px; }
+    .sum { width: 100%; border-collapse: collapse; margin-bottom: 8px; font-size: 12px; }
+    .sum th { text-align: left; font-size: 9.5px; text-transform: uppercase; letter-spacing: .05em; color: #5b5370; border-bottom: 1.5px solid #d9cff0; padding: 4px 8px; }
+    .sum td { padding: 4px 8px; border-bottom: 1px solid #efe9f8; }
+    .sum tfoot td { font-weight: 800; background: #f3eefb; border-bottom: 0; }
+    .sum .c { text-align: center; width: 70px; }
+    .sum .r { text-align: right; white-space: nowrap; width: 140px; }
+    .names { flex: 1; min-height: 0; font-size: ${fontPx}px; line-height: ${lineMm.toFixed(2)}mm; }
+    .ng { margin-bottom: 2mm; break-inside: avoid; }
+    .ng-t { font-weight: 700; font-size: 1.05em; color: #4c1c82; border-bottom: 1px solid #e4dcf3; margin-bottom: .6mm; line-height: 1.5; }
+    .ng-l { margin: 0; padding-left: 2.6em; columns: ${COLS}; column-gap: 4mm; }
+    .ng-l li { break-inside: avoid; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .ng-l li::marker { color: #8a83a0; font-size: .9em; }
+    .ng-l li.np { color: #9a93ad; }
+    .tp-note { font-size: 9px; color: #5b5370; margin: 1mm 0 0; }
+    .tp-sign { display: flex; gap: 24px; margin-top: auto; padding-top: 4mm; }
+    .tp-sign div { flex: 1; border-top: 1px solid #b9b0cc; padding-top: 4px; color: #5b5370; font-size: 9.5px; height: 16mm; }
+  </style></head><body><div class="page">${body}</div></body></html>`;
 }
 
 /** Regroupe les lignes de salaire d'un professeur par classe et matière (élève compté une fois par groupe). */
