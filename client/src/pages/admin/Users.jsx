@@ -261,10 +261,12 @@ export default function AdmUsers({ embedded }) {
             )}
 
             <div className="field">
-              <label htmlFor="u-email">{isStudent ? 'E-mail de l’élève' : 'Nom d’utilisateur (e-mail)'}</label>
+              <label htmlFor="u-email">{isStudent ? 'E-mail (Gmail) de l’élève' : 'E-mail (Gmail)'}</label>
               <input
                 id="u-email"
                 type="email"
+                placeholder="exemple@gmail.com"
+                inputMode="email"
                 name="new-user-email"
                 value={form.username}
                 onChange={(e) => setForm({ ...form, username: e.target.value })}
