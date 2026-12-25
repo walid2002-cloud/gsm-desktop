@@ -1,4 +1,4 @@
-import { chartBlock, esc, reportHeaderHtml, reportStyles } from './reportHtml.js';
+import { buildTeacherSalaryPdfHtml, chartBlock, esc, groupSalaryLines, reportHeaderHtml, reportStyles } from './reportHtml.js';
 
 function money(amount) {
   const n = Math.round(Number(amount) * 100) / 100;
@@ -75,6 +75,18 @@ function signatures(card) {
 
 /** PDF d'un professeur, ou de tous si teacherId est absent. Les totaux sont ceux du tableau. */
 export function buildSalaryReportHtml(board, { teacherId, monthLabel } = {}) {
+  if (teacherId) {
+    // Fiche d'un professeur : simple et précise (salaire + élèves par groupe)
+    const card = board.cards.find((c) => Number(c.teacher_id) === Number(teacherId));
+    if (card) {
+      return buildTeacherSalaryPdfHtml({
+        teacherName: card.teacher_name,
+        periodLabel: monthLabel || board.month,
+        groups: groupSalaryLines(card.lines || []),
+        salary: { amount: card.amount, paid: card.paid || 0, remaining: card.remaining ?? card.amount },
+      });
+    }
+  }
   const cards = teacherId
     ? board.cards.filter((card) => Number(card.teacher_id) === Number(teacherId))
     : board.cards;

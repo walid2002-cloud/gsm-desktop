@@ -4,7 +4,7 @@
 import { supabase, supabaseUrl, supabaseAnonKey } from '../lib/supabase';
 import { buildSalaryBoard, getTeacherPaymentSummary, teacherPayrollSynthesis, teacherPayrollDetailLines, monthToPeriod } from '../logic/teacherPayroll.js';
 import { buildClassPaymentTracking } from '../logic/classTracking.js';
-import { buildClassReportHtml, buildCenterReportHtml, buildTeacherReportHtml } from '../logic/reportHtml.js';
+import { buildClassReportHtml, buildCenterReportHtml, buildTeacherReportHtml, buildTeacherSalaryPdfHtml, groupSalaryLines } from '../logic/reportHtml.js';
 import { formatMonthLabel } from '../utils/month.js';
 import { previewStudentsFromRows, buildCommitPayload } from '../logic/importStudents.js';
 import { buildWhatsAppPayload } from '../logic/whatsapp.js';
@@ -2095,7 +2095,51 @@ export async function supabaseApi(path, options = {}) {
       const month = query.month || new Date().toISOString().slice(0, 7);
       const levelId = query.level_id ? Number(query.level_id) : null;
       const subjectId = query.subject_id ? Number(query.subject_id) : null;
+      const user = await meRole();
       const pack = await teacherReportPack(teacherId, month, { levelId, subjectId });
+      const safeTeacher = String(pack.teacher.full_name || teacherId).replace(/[^\wÀ-ÿ]+/g, '_');
+      if (user.role === 'ADMIN' || user.role === 'ASSOCIE') {
+        // Fiche simple : salaire + élèves par groupe (mêmes chiffres que la page Salaires)
+        const fin = await adminFinance(month);
+        const board = buildSalaryBoard(month, payrollCtxFromFinance(fin));
+        const card = (board.cards || []).find((c) => Number(c.teacher_id) === teacherId);
+        const levelName = levelId ? (fin.levels || []).find((l) => Number(l.id) === levelId)?.name : null;
+        const subjectName = subjectId ? (fin.subjects || []).find((x) => Number(x.id) === subjectId)?.name : null;
+        const lines = (card?.lines || []).filter(
+          (l) => (!levelName || l.level_name === levelName) && (!subjectName || l.subject_name === subjectName)
+        );
+        const amount = Math.round(lines.reduce((a, l) => a + Number(l.teacher_share || 0), 0) * 100) / 100;
+        const scoped = !!(levelName || subjectName);
+        const html = buildTeacherSalaryPdfHtml({
+          teacherName: pack.teacher.full_name,
+          periodLabel: formatMonthLabel(month) + (scoped ? ` · ${[levelName, subjectName].filter(Boolean).join(' — ')}` : ''),
+          groups: groupSalaryLines(lines),
+          salary: {
+            amount,
+            paid: scoped ? 0 : Number(card?.paid || 0),
+            remaining: scoped ? amount : Number(card?.remaining ?? amount),
+          },
+        });
+        return { __html: html, filename: `GSM_prof_${safeTeacher}_${month}.pdf` };
+      }
+      if (user.role === 'SECRETAIRE') {
+        // Secrétaire : mêmes groupes, noms des élèves sans montants
+        const groups = (pack.sections || [])
+          .map((sec) => ({
+            title: `${sec.level_name} — ${sec.subject_name}`,
+            students: (sec.payment_lists?.paid || [])
+              .map((st) => ({ name: st.full_name || st.student_name || st.name }))
+              .sort((a, b) => String(a.name).localeCompare(String(b.name), 'fr', { sensitivity: 'base' })),
+          }))
+          .filter((g) => g.students.length);
+        const html = buildTeacherSalaryPdfHtml({
+          teacherName: pack.teacher.full_name,
+          periodLabel: formatMonthLabel(month),
+          groups,
+          salary: null,
+        });
+        return { __html: html, filename: `GSM_prof_${safeTeacher}_${month}.pdf` };
+      }
       const html = buildTeacherReportHtml({
         school_name: 'GSM Mohammedia',
         teacher: pack.teacher,
