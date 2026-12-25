@@ -17,6 +17,7 @@ import {
 } from '../logic/paymentSchedule.js';
 import { displayCycle } from '../utils/cycles.js';
 import { buildLevelSubjectBreakdown } from '../logic/subjectMonth.js';
+import { applyRateChanges } from '../logic/revenue.js';
 import { handleSupabaseApiV3, fetchRegistrationFeesForMonth } from './supabaseApiV3.js';
 import { applyDueSubjectChanges, attachSubscriptionNotes } from './subjectChanges.js';
 import { computeMonthTotalsWithFees } from '../logic/registrationFees.js';
@@ -135,11 +136,31 @@ function payrollCtxFromFinance(fin) {
     subjects: fin.subjects || [],
     teacherPayments: fin.teacher_payments || [],
     studentsById: indexBy(fin.students || [], 'id'),
+    rateChanges: fin.teacher_rate_changes || [],
   };
 }
 
+/** Changements de pourcentage des profs (administration / associé). Vide si indisponible. */
+async function fetchRateChanges() {
+  try {
+    const { data, error } = await supabase
+      .from('teacher_rate_changes')
+      .select('teacher_id, level_id, subject_id, remuneration_mode, percentage, fixed_amount_per_student, effective_month');
+    if (error) return [];
+    return data || [];
+  } catch {
+    return [];
+  }
+}
+
 async function adminFinance(month) {
-  return cached(`fin:${month || ''}`, 15000, () => rpc('gsm_admin_finance_context', { p_month: month || null }));
+  return cached(`fin:${month || ''}`, 15000, async () => {
+    const [fin, rateChanges] = await Promise.all([
+      rpc('gsm_admin_finance_context', { p_month: month || null }),
+      fetchRateChanges(),
+    ]);
+    return { ...fin, teacher_rate_changes: rateChanges };
+  });
 }
 
 /** Enrichit les abonnements avec nom/téléphone (requis par classTracking). */
@@ -1497,6 +1518,55 @@ export async function supabaseApi(path, options = {}) {
       },
     });
   }
+  // —— Pourcentages des professeurs (administration uniquement) ——
+  if (parts[0] === 'subscriptions' && /^\d+$/.test(parts[1] || '') && parts[2] === 'teacher-rates' && method === 'GET') {
+    const user = await meRole();
+    if (user.role !== 'ADMIN') errFrom({ message: 'Réservé aux administrateurs', code: '42501' });
+    const sid = Number(parts[1]);
+    const { data: sub, error } = await supabase.from('subscriptions').select('id, level_id').eq('id', sid).single();
+    if (error) errFrom(error);
+    const [lines, teachers, subjectsRes, changes] = await Promise.all([
+      rpc('gsm_subscription_subjects_admin', { p_subscription_id: sid }),
+      rpc('gsm_teachers_admin', {}),
+      supabase.from('subjects').select('id, name'),
+      fetchRateChanges(),
+    ]);
+    const month = new Date().toISOString().slice(0, 7);
+    const probe = await supabase.from('teacher_rate_changes').select('id').limit(1);
+    const unavailable = !!probe.error;
+    const tName = Object.fromEntries((teachers || []).map((t) => [Number(t.id), t.full_name]));
+    const sName = Object.fromEntries((subjectsRes.data || []).map((x) => [Number(x.id), x.name]));
+    const effective = applyRateChanges(lines || [], sub.level_id, `${month}-01`, changes);
+    return {
+      month,
+      unavailable,
+      level_id: sub.level_id,
+      lines: effective.map((l) => ({
+        subject_id: l.subject_id,
+        subject_name: sName[Number(l.subject_id)] || 'Matière',
+        teacher_id: l.teacher_id,
+        teacher_name: l.teacher_id ? tName[Number(l.teacher_id)] || `Professeur ${l.teacher_id}` : null,
+        mode: l.remuneration_mode || 'percentage',
+        percentage: l.teacher_percentage != null ? Number(l.teacher_percentage) : null,
+        fixed_amount: l.fixed_amount_per_student != null ? Number(l.fixed_amount_per_student) : null,
+        subject_amount: Number(l.subject_amount || 0),
+      })),
+    };
+  }
+  if (pathname === '/teacher-rates' && method === 'POST') {
+    const user = await meRole();
+    if (user.role !== 'ADMIN') errFrom({ message: 'Réservé aux administrateurs', code: '42501' });
+    const res = await rpc('gsm_set_teacher_rate', {
+      p_teacher_id: Number(body.teacher_id),
+      p_level_id: Number(body.level_id),
+      p_subject_id: Number(body.subject_id),
+      p_percentage: body.percentage != null && body.percentage !== '' ? Number(body.percentage) : null,
+      p_fixed_amount: body.fixed_amount != null && body.fixed_amount !== '' ? Number(body.fixed_amount) : null,
+    });
+    clearApiCache();
+    return res;
+  }
+
   if (parts[0] === 'subscriptions' && /^\d+$/.test(parts[1] || '')) {
     const sid = Number(parts[1]);
     if (method === 'GET' && (parts.length === 2 || parts[2] === 'detail')) {
@@ -1532,7 +1602,22 @@ export async function supabaseApi(path, options = {}) {
       const rest = { ...(body || {}) };
       delete rest.subject_ids;
       if (Array.isArray(subjectIds)) {
-        await replaceSubscriptionSubjects(sid, subjectIds, rest.total_price);
+        // Une seule opération côté base : tout ou rien, reste du mois recalculé
+        const { data: upd, error: updErr } = await supabase.rpc('gsm_update_subscription', {
+          p_subscription_id: sid,
+          p_subject_ids: subjectIds.map(Number),
+          p_total_price: rest.total_price != null && rest.total_price !== '' ? Number(rest.total_price) : null,
+        });
+        if (updErr && /gsm_update_subscription|PGRST202|42883/.test(`${updErr.message} ${updErr.code}`)) {
+          await replaceSubscriptionSubjects(sid, subjectIds, rest.total_price); // base pas encore migrée
+        } else if (updErr) {
+          errFrom(updErr);
+        } else {
+          clearApiCache();
+          delete rest.total_price;
+          const others = Object.keys(rest).filter((k) => rest[k] !== undefined);
+          if (!others.length) return upd;
+        }
         delete rest.total_price;
       }
       const fields = Object.keys(rest).filter((k) => rest[k] !== undefined);

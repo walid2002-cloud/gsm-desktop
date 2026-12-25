@@ -5,6 +5,9 @@ import BackButton from '../../components/shared/BackButton';
 import Modal from '../../components/shared/Modal';
 import { useDataRefresh, usePaymentRefresh } from '../../context/DataRefreshContext';
 import { formatMoneyExact as formatMoney } from '../../utils/format';
+import { buildSalaryReportHtml } from '../../logic/salaryReportHtml';
+import { printHtml } from '../../utils/printHtml';
+import { FileDown } from 'lucide-react';
 
 const PAY_STATUS = {
   paye: { label: 'Payé', className: 'success' },
@@ -91,7 +94,8 @@ export default function TeachersPayrollPage({ defaultView = 'remaining', embedde
 
   function openPay(row) {
     setPayModal(row);
-    setPayAmount(row.balance > 0 ? String(Math.round(row.balance)) : '');
+    // Montant exact (centimes compris) : sinon il reste quelques centimes « à payer »
+    setPayAmount(row.balance > 0 ? String(Math.round(Number(row.balance) * 100) / 100) : '');
   }
 
   async function confirmPay(e) {
@@ -111,6 +115,20 @@ export default function TeachersPayrollPage({ defaultView = 'remaining', embedde
       setPayModal(null);
       notifyPaymentRecorded();
       await load();
+    } catch (e) {
+      setErr(e.message || 'Erreur');
+    }
+  }
+
+  async function downloadSlip(teacherId) {
+    setErr(null);
+    try {
+      const board = await api(`/salaires?month=${month}`);
+      if (!(board.cards || []).some((c) => Number(c.teacher_id) === Number(teacherId))) {
+        setErr('Aucun élève payé ce mois pour ce professeur : pas de fiche à imprimer.');
+        return;
+      }
+      printHtml(buildSalaryReportHtml(board, { teacherId, monthLabel: formatMonthLabel(month) }));
     } catch (e) {
       setErr(e.message || 'Erreur');
     }
@@ -161,7 +179,7 @@ export default function TeachersPayrollPage({ defaultView = 'remaining', embedde
         </div>
       )}
 
-      <div className="card table-card">
+      <div className="card table-card" style={{ overflowX: 'auto' }}>
         <table className="table table-simple">
           <thead>
             <tr>
@@ -194,7 +212,7 @@ export default function TeachersPayrollPage({ defaultView = 'remaining', embedde
                   <td>{r.paid_student_count ?? r.student_count} élève{(r.paid_student_count ?? r.student_count) > 1 ? 's' : ''} payé{(r.paid_student_count ?? r.student_count) > 1 ? 's' : ''}</td>
                   <td>{formatMoney(r.teacher_share)}</td>
                   <td>{formatMoney(r.paid)}</td>
-                  <td>{formatMoney(r.balance)}</td>
+                  <td style={{ whiteSpace: 'nowrap' }}><strong>{formatMoney(r.balance)}</strong></td>
                   <td style={{ whiteSpace: 'nowrap' }}>
                     <span className={`badge ${st.className}`} style={{ whiteSpace: 'nowrap' }}>{st.label}</span>
                   </td>
@@ -213,6 +231,16 @@ export default function TeachersPayrollPage({ defaultView = 'remaining', embedde
                           Payer
                         </button>
                       )}
+                      <button
+                        type="button"
+                        className="btn secondary btn-sm allow-readonly"
+                        style={{ borderRadius: 8, padding: '5px 12px', whiteSpace: 'nowrap' }}
+                        onClick={() => downloadSlip(r.teacher_id)}
+                        title="Fiche de paie PDF"
+                        aria-label={`Fiche de paie PDF de ${r.teacher_name}`}
+                      >
+                        <FileDown size={14} />
+                      </button>
                       <button
                         type="button"
                         className="btn secondary btn-sm"
@@ -255,7 +283,7 @@ export default function TeachersPayrollPage({ defaultView = 'remaining', embedde
               <input
                 type="number"
                 min="0"
-                step="1"
+                step="0.01"
                 value={payAmount}
                 onChange={(e) => setPayAmount(e.target.value)}
                 required

@@ -4,7 +4,8 @@ import Modal from '../../components/shared/Modal';
 import { buildSalaryReportHtml } from '../../logic/salaryReportHtml';
 import { formatMoneyExact as formatMoney } from '../../utils/format';
 import { printHtml } from '../../utils/printHtml';
-import { FileDown, Users } from 'lucide-react';
+import { FileDown, Users, CheckCircle2, HandCoins } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
 import MonthPicker from '../../components/shared/MonthPicker';
 import DonutChart from '../../components/ui/DonutChart';
 import CountUp from '../../components/ui/CountUp';
@@ -30,6 +31,7 @@ export default function SalairesPage() {
   const [board, setBoard] = useState(null);
   const [err, setErr] = useState(null);
   const [open, setOpen] = useState(null);
+  const nav = useNavigate();
 
   const load = useCallback(async () => {
     setErr(null);
@@ -55,15 +57,15 @@ export default function SalairesPage() {
         <div>
           <span className="page-hero-kicker">Salaires des professeurs</span>
           <h1>{monthLabel}</h1>
-          <p>Part calculée sur les paiements encaissés ce mois. Chaque élève payé compte une seule fois.</p>
+          <p>Montant exact par professeur, calculé élève par élève sur les paiements encaissés ce mois. « Net à verser » = salaire du mois − déjà versé.</p>
         </div>
         <div className="page-hero-side">
           <div className="page-hero-total">
-            <span>Total à verser</span>
-            <strong>{board ? <CountUp value={board.total} format={formatMoney} /> : '…'}</strong>
+            <span>Net à verser</span>
+            <strong>{board ? <CountUp value={board.total_remaining ?? board.total} format={formatMoney} /> : '…'}</strong>
             {board && (
               <small>
-                <Users size={13} /> {(board.cards || []).length} professeurs
+                <Users size={13} /> {(board.cards || []).length} professeurs · salaires {formatMoney(board.total)} · déjà versé {formatMoney(board.total_paid || 0)}
               </small>
             )}
           </div>
@@ -131,25 +133,43 @@ export default function SalairesPage() {
           .map((card, i) => {
             const share = board.total > 0 ? (Number(card.amount) / Number(board.total)) * 100 : 0;
             return (
-              <button key={card.teacher_id} type="button" className="salary-card salary-card-v2" onClick={() => setOpen(card)}>
-                <div className="salary-card-top">
-                  <span className="avatar">{initials(card.teacher_name)}</span>
-                  <span className="salary-card-name">
-                    <strong>{card.teacher_name}</strong>
-                    <span className="muted">
-                      {card.student_count} élève{card.student_count > 1 ? 's' : ''}
+              <div key={card.teacher_id} className={`salary-card salary-card-v2 tilt-3d status-${card.status || 'a_payer'}`}>
+                <button type="button" className="salary-card-open" onClick={() => setOpen(card)} aria-label={`Détail ${card.teacher_name}`}>
+                  <div className="salary-card-top">
+                    <span className="avatar">{initials(card.teacher_name)}</span>
+                    <span className="salary-card-name">
+                      <strong>{card.teacher_name}</strong>
+                      <span className="muted">
+                        {card.student_count} élève{card.student_count > 1 ? 's' : ''}
+                      </span>
                     </span>
-                  </span>
-                  <span className="salary-rank">#{i + 1}</span>
-                </div>
-                <div className="amount">{formatMoney(card.amount)}</div>
-                <div className="salary-share">
-                  <div className="progress-bar">
-                    <div className="progress-fill" style={{ width: `${Math.max(2, share)}%` }} />
+                    <span className="salary-rank">#{i + 1}</span>
                   </div>
-                  <span className="muted">{Math.round(share)} % du total</span>
+                  <div className="salary-net-label">{card.status === 'paye' ? 'Payé' : 'Net à verser'}</div>
+                  <div className="amount">
+                    {card.status === 'paye' ? <><CheckCircle2 size={20} /> {formatMoney(card.amount)}</> : formatMoney(card.remaining ?? card.amount)}
+                  </div>
+                  <div className="salary-split muted">
+                    Salaire {formatMoney(card.amount)}{Number(card.paid) > 0 ? ` · déjà versé ${formatMoney(card.paid)}` : ''}
+                  </div>
+                  <div className="salary-share">
+                    <div className="progress-bar">
+                      <div className="progress-fill" style={{ width: `${Math.max(2, share)}%` }} />
+                    </div>
+                    <span className="muted">{Math.round(share)} % du total</span>
+                  </div>
+                </button>
+                <div className="salary-card-actions">
+                  <button type="button" className="btn small secondary allow-readonly" onClick={() => printBoard(card.teacher_id)}>
+                    <FileDown size={14} /> Fiche PDF
+                  </button>
+                  {card.status !== 'paye' && (
+                    <button type="button" className="btn small" onClick={() => nav('/adm/profs-a-regler')}>
+                      <HandCoins size={14} /> Payer
+                    </button>
+                  )}
                 </div>
-              </button>
+              </div>
             );
           })}
       </div>
@@ -160,9 +180,12 @@ export default function SalairesPage() {
 
       {open && (
         <Modal title={`${open.teacher_name} · ${monthLabel}`} onClose={() => setOpen(null)} wide>
-          <p className="muted">
-            {formatMoney(open.amount)} · {open.student_count} élève{open.student_count > 1 ? 's' : ''} ayant payé
-          </p>
+          <div className="salary-summary">
+            <div><span>Salaire du mois</span><strong>{formatMoney(open.amount)}</strong></div>
+            <div><span>Déjà versé</span><strong>{formatMoney(open.paid || 0)}</strong></div>
+            <div className="net"><span>Net à verser</span><strong>{formatMoney(open.remaining ?? open.amount)}</strong></div>
+          </div>
+          <p className="muted">{open.student_count} élève{open.student_count > 1 ? 's' : ''} ayant payé ce mois — détail ci-dessous.</p>
           <div className="table-card">
             <table className="table table-simple">
               <thead>
@@ -197,9 +220,16 @@ export default function SalairesPage() {
               </tbody>
             </table>
           </div>
-          <button type="button" className="btn secondary allow-readonly" onClick={() => printBoard(open.teacher_id)}>
-            Télécharger PDF
-          </button>
+          <div className="row-actions" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12 }}>
+            <button type="button" className="btn allow-readonly" onClick={() => printBoard(open.teacher_id)}>
+              <FileDown size={16} /> Télécharger la fiche PDF
+            </button>
+            {open.status !== 'paye' && (
+              <button type="button" className="btn secondary" onClick={() => nav('/adm/profs-a-regler')}>
+                <HandCoins size={16} /> Enregistrer le paiement
+              </button>
+            )}
+          </div>
         </Modal>
       )}
     </div>

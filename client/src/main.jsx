@@ -12,6 +12,9 @@ import '@fontsource/cairo/700.css';
 import './styles/global.css';
 import './styles/modern.css';
 import { isSupabaseMode } from './lib/supabase';
+import { installTilt3d } from './utils/tilt3d';
+
+installTilt3d();
 
 // Préchargement du module Supabase en parallèle du premier affichage.
 if (isSupabaseMode) import('./api/supabaseApi');

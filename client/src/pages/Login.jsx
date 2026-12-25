@@ -12,6 +12,15 @@ export default function Login() {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
+  const [notice] = useState(() => {
+    try {
+      const n = sessionStorage.getItem('gsm_login_notice');
+      if (n) sessionStorage.removeItem('gsm_login_notice');
+      return n || '';
+    } catch {
+      return '';
+    }
+  });
   const [busy, setBusy] = useState(false);
 
   if (user) {
@@ -83,6 +92,7 @@ export default function Login() {
                 />
               </div>
             </div>
+            {notice && !error && <div className="login-notice">{notice}</div>}
             {error && <div className="form-error login-error">{error}</div>}
             <button className="btn btn-lg btn-block" disabled={busy}>
               {busy ? t('signingIn') : t('signIn')}

@@ -77,6 +77,17 @@ async function readAllRegFeeRecordsFromSettings() {
   return parseSettingsFeeRows(data || []);
 }
 
+async function fetchRateChangesV3() {
+  try {
+    const { data, error } = await supabase
+      .from('teacher_rate_changes')
+      .select('teacher_id, level_id, subject_id, remuneration_mode, percentage, fixed_amount_per_student, effective_month');
+    return error ? [] : data || [];
+  } catch {
+    return [];
+  }
+}
+
 export async function fetchRegistrationFeesForMonth(month) {
   const m = String(month || new Date().toISOString().slice(0, 7)).slice(0, 7);
   const { data, error } = await supabase
@@ -437,7 +448,7 @@ export async function handleSupabaseApiV3({
       errFrom({ message: 'Réservé aux administrateurs', code: '42501' });
     }
     const m = String(query.month || new Date().toISOString().slice(0, 7)).slice(0, 7);
-    const fin = await rpc('gsm_admin_finance_context', { p_month: m });
+    const fin = { ...(await rpc('gsm_admin_finance_context', { p_month: m })), teacher_rate_changes: await fetchRateChangesV3() };
     const salaries = buildSalaryBoard(m, payrollCtxFromFinance(fin));
     const regFees = await fetchRegistrationFeesForMonth(m);
 
@@ -507,7 +518,7 @@ export async function handleSupabaseApiV3({
       if (/^\d{4}-\d{2}$/.test(mm)) monthSet.add(mm);
     }
     const months = [...monthSet].sort().slice(-12);
-    const fin = await rpc('gsm_admin_finance_context', { p_month: months[months.length - 1] });
+    const fin = { ...(await rpc('gsm_admin_finance_context', { p_month: months[months.length - 1] })), teacher_rate_changes: await fetchRateChangesV3() };
     const { data: allCharges } = await supabase.from('charges').select('amount, charge_date');
     const { data: allFees, error: feeErr } = await supabase
       .from('registration_fees')

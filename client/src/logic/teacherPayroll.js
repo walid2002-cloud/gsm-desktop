@@ -1,4 +1,4 @@
-import { breakdownPaidAmountForSubscription } from './revenue.js';
+import { applyRateChanges, breakdownPaidAmountForSubscription } from './revenue.js';
 
 function round2(n) {
   const x = Number(n);
@@ -88,6 +88,7 @@ export function teacherPayrollSynthesis(periodStart, periodEnd, filters = {}, ct
     subjects = [],
     teacherPayments = [],
     studentsById = {},
+    rateChanges = [],
   } = ctx;
 
   const tmap = Object.fromEntries(teachers.map((t) => [t.id, t.full_name]));
@@ -99,7 +100,7 @@ export function teacherPayrollSynthesis(periodStart, periodEnd, filters = {}, ct
     const sub = subscriptionsById[pay.subscription_id];
     if (!enrollmentPayable(sub, studentsById)) continue;
 
-    const ssRows = subscriptionSubjectsBySubId[pay.subscription_id] || [];
+    const ssRows = applyRateChanges(subscriptionSubjectsBySubId[pay.subscription_id] || [], sub.level_id, pay.payment_date, rateChanges);
     const parts = breakdownPaidAmountForSubscription(ssRows, sub.total_price, pay.amount, pay.allocated_subject_id);
 
     const lineBySub = new Map(
@@ -201,14 +202,14 @@ export function teacherPayrollSynthesis(periodStart, periodEnd, filters = {}, ct
 }
 
 export function teacherPayrollDetailLines(teacherId, subjectId, levelId, periodStart, periodEnd, ctx = {}) {
-  const { payments = [], subscriptionSubjectsBySubId = {}, subscriptionsById = {}, studentsById = {} } = ctx;
+  const { payments = [], subscriptionSubjectsBySubId = {}, subscriptionsById = {}, studentsById = {}, rateChanges = [] } = ctx;
 
   const out = [];
   for (const pay of paymentsInPeriod(payments, periodStart, periodEnd)) {
     const sub = subscriptionsById[pay.subscription_id];
     if (!enrollmentPayable(sub, studentsById) || Number(sub.level_id) !== Number(levelId)) continue;
 
-    const ssRows = subscriptionSubjectsBySubId[pay.subscription_id] || [];
+    const ssRows = applyRateChanges(subscriptionSubjectsBySubId[pay.subscription_id] || [], sub.level_id, pay.payment_date, rateChanges);
     const parts = breakdownPaidAmountForSubscription(ssRows, sub.total_price, pay.amount, pay.allocated_subject_id);
     const stu = studentsById[sub.student_id];
 
@@ -252,7 +253,7 @@ function countStudentsForTeacher(teacherId, subscriptionSubjectsBySubId, subscri
 }
 
 function countPaidStudentsForTeacher(teacherId, periodStart, periodEnd, ctx) {
-  const { payments = [], subscriptionSubjectsBySubId = {}, subscriptionsById = {}, studentsById = {} } = ctx;
+  const { payments = [], subscriptionSubjectsBySubId = {}, subscriptionsById = {}, studentsById = {}, rateChanges = [] } = ctx;
   const studentIds = new Set();
   for (const pay of paymentsInPeriod(payments, periodStart, periodEnd)) {
     const sub = subscriptionsById[pay.subscription_id];
@@ -369,6 +370,8 @@ export function buildSalaryBoard(monthStr, ctx = {}) {
     levels = [],
     subjects = [],
     studentsById = {},
+    rateChanges = [],
+    teacherPayments = [],
   } = ctx;
   const teacherName = Object.fromEntries(teachers.map((t) => [Number(t.id), t.full_name]));
   const levelName = Object.fromEntries(levels.map((l) => [Number(l.id), l.name]));
@@ -392,7 +395,7 @@ export function buildSalaryBoard(monthStr, ctx = {}) {
   for (const pay of paymentsInPeriod(payments, period_start, period_end)) {
     const sub = subscriptionsById[pay.subscription_id];
     if (!enrollmentPayable(sub, studentsById)) continue;
-    const ssRows = subscriptionSubjectsBySubId[pay.subscription_id] || [];
+    const ssRows = applyRateChanges(subscriptionSubjectsBySubId[pay.subscription_id] || [], sub.level_id, pay.payment_date, rateChanges);
     const stu = studentsById[sub.student_id];
     const studentName = stu?.full_name || 'Élève';
     const level = levelName[Number(sub.level_id)] || '—';
@@ -407,8 +410,9 @@ export function buildSalaryBoard(monthStr, ctx = {}) {
       continue;
     }
     const parts = breakdownPaidAmountForSubscription(ssRows, sub.total_price, pay.amount, pay.allocated_subject_id);
-    ssRows.forEach((row, index) => {
-      const part = parts[index];
+    // Associer chaque part à SA matière (un supplément ne concerne qu'une matière)
+    parts.forEach((part) => {
+      const row = ssRows.find((r) => Number(r.subject_id) === Number(part.subject_id)) || {};
       const subject = subjectName[Number(row.subject_id)] || 'Matière';
       const problem = ruleProblem(row);
       if (problem || !Number.isFinite(Number(part?.teacher_share))) {
@@ -452,10 +456,15 @@ export function buildSalaryBoard(monthStr, ctx = {}) {
   const cards = [...byTeacher.values()]
     .map((card) => {
       const amount = round2(card.lines.reduce((s, line) => s + line.teacher_share, 0));
+      const paid = round2(sumTeacherPaidInPeriod(card.teacher_id, period_start, period_end, teacherPayments)) || 0;
+      const remaining = round2(Math.max(0, amount - paid)) || 0;
       return {
         teacher_id: card.teacher_id,
         teacher_name: card.teacher_name,
         amount,
+        paid,
+        remaining,
+        status: remaining <= 0.01 ? 'paye' : paid > 0.01 ? 'partiel' : 'a_payer',
         student_count: card.studentIds.size,
         lines: card.lines,
       };
@@ -469,6 +478,8 @@ export function buildSalaryBoard(monthStr, ctx = {}) {
     period_start,
     period_end,
     total,
+    total_paid: round2(cards.reduce((s, card) => s + card.paid, 0)) ?? 0,
+    total_remaining: round2(cards.reduce((s, card) => s + card.remaining, 0)) ?? 0,
     student_count_meaning: 'eleves_ayant_paye',
     cards,
     errors,
