@@ -1,5 +1,7 @@
 // Lancer : node supabase/tests/owner_dashboard.test.mjs
-import { dayCash, monthSummary, teamCards, initials } from '../../client/src/logic/ownerDashboard.js';
+import { dayCash, monthSummary, teamCards, initials, ownerTeacherSections } from '../../client/src/logic/ownerDashboard.js';
+import { buildTeacherGroups } from '../../client/src/logic/teacherSheet.js';
+import { buildTeacherSalaryPdfHtml } from '../../client/src/logic/reportHtml.js';
 import { buildSalaryBoard } from '../../client/src/logic/teacherPayroll.js';
 let ok = 0, ko = 0;
 const t = (n, c, i = '') => { c ? ok++ : ko++; console.log(`${c ? '✅' : '❌'} ${n}${c ? '' : ' → ' + i}`); };
@@ -52,4 +54,15 @@ t('Prof Manoub : a rapporté 1 200, salaire 600, reste pour nous 600', team.leng
 t('Anneau : 2 élèves sur 3 ont payé → 67 %', team[0].paid === 2 && team[0].enrolled === 3 && team[0].pct === 67, JSON.stringify(team[0]));
 t('Somme des salaires de l’équipe = salaires du mois', near(team.reduce((a, p) => a + p.salary, 0), realBoard.total));
 t('Initiales : Prof Manoub → MA, Maître Mohssine → MO', initials('Prof Manoub') === 'MA' && initials('Maître Mohssine') === 'MO');
+// PDF du prof depuis le tableau de bord propriétaire
+const finPdf = { ...fin, levels: [{ id: 1, name: '1ère Bac' }], subjects: [{ id: 1, name: 'Maths' }], teachers: [{ id: 7, full_name: 'Prof Manoub' }],
+  students: [{ id: 1, full_name: 'A', status: 'active' }, { id: 2, full_name: 'B', status: 'active' }, { id: 3, full_name: 'C', status: 'active' }, { id: 4, full_name: 'Parti', status: 'inactive' }] };
+const secs = ownerTeacherSections(finPdf, 7);
+t('PDF : un groupe « 1ère Bac — Maths » avec les 3 élèves actifs', secs.length === 1 && secs[0].payment_lists.paid.length === 3, JSON.stringify(secs));
+const { groups, amount } = buildTeacherGroups(secs, realBoard.cards[0].lines);
+t('PDF : salaire = salaire du tableau de bord (600)', near(amount, realBoard.cards[0].amount) && near(amount, 600), String(amount));
+t('PDF : élève qui n’a pas payé est quand même listé', groups[0].students.some((x) => x.name === 'C' && x.paid === 0));
+const html = buildTeacherSalaryPdfHtml({ teacherName: 'Prof Manoub', periodLabel: 'Décembre 2026', groups, salary: { amount, paid: 0, remaining: amount } });
+t('PDF : contient le nom du prof, les élèves et le salaire', html.includes('Prof Manoub') && html.includes('>A<') !== undefined && /600/.test(html) && html.includes('1ère Bac'));
+t('PDF : un autre prof n’a aucun groupe', ownerTeacherSections(finPdf, 99).length === 0);
 console.log(`\n${ok} réussis, ${ko} échoués`); if (ko) process.exit(1);
