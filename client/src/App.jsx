@@ -27,12 +27,15 @@ const ProfsSuiviPage = React.lazy(pageLoaders.ProfsSuiviPage);
 const AbsencesPage = React.lazy(pageLoaders.AbsencesPage);
 // Page du propriétaire : chargée seulement pour ce compte (pas de préchargement pour les autres)
 const OwnerDashboard = React.lazy(() => import('./pages/owner/OwnerDashboard'));
+// Espace élève : chargé seulement pour les comptes élèves
+const StudentHome = React.lazy(() => import('./pages/student/StudentHome'));
 
 
 
 export function homeFor(role) {
   if (role === 'SECRETAIRE') return '/sec';
   if (role === 'PROPRIETAIRE') return '/proprio';
+  if (role === 'ELEVE') return '/eleve';
   return '/adm';
 }
 
@@ -86,6 +89,16 @@ export default function App() {
     <Routes>
       <Route path="/login" element={<Login />} />
       <Route path="/change-password" element={<ForceChangePassword />} />
+      <Route
+        path="/eleve"
+        element={
+          <Private role="ELEVE">
+            <React.Suspense fallback={<div className="login-wrap">Chargement…</div>}>
+              <StudentHome />
+            </React.Suspense>
+          </Private>
+        }
+      />
       <Route
         path="/proprio"
         element={

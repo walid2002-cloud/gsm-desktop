@@ -93,6 +93,31 @@ function cached(key, ttlMs, fn) {
   memo.set(key, { at: Date.now(), promise });
   return promise;
 }
+/** Lien temporaire (1 h) vers une photo d'élève du stockage privé. */
+async function studentPhotoUrl(path) {
+  if (!path) return null;
+  try {
+    const { data, error } = await supabase.storage.from('student-photos').createSignedUrl(path, 3600);
+    if (error) return null;
+    return data?.signedUrl || null;
+  } catch {
+    return null;
+  }
+}
+
+/** L'élève dépose sa photo dans son dossier privé ; renvoie le chemin à enregistrer. */
+export async function uploadStudentPhoto(studentId, blob) {
+  const path = `${Number(studentId)}/photo-${Date.now()}.jpg`;
+  const { error } = await supabase.storage
+    .from('student-photos')
+    .upload(path, blob, { contentType: 'image/jpeg', upsert: false, cacheControl: '3600' });
+  if (error) {
+    const e = new Error(error.message?.includes('row-level') ? 'Envoi de la photo refusé' : error.message || 'Envoi de la photo impossible');
+    throw e;
+  }
+  return path;
+}
+
 export function clearApiCache() {
   memo.clear();
 }
@@ -1265,6 +1290,16 @@ export async function supabaseApi(path, options = {}) {
     const detail = await buildAdminLevelDetail(levelId, query.month || null);
     if (!detail) errFrom({ message: 'Classe introuvable' });
     return detail;
+  }
+  // Liste légère (nom + classe) pour choisir un élève (création de compte élève)
+  if (pathname === '/students/light' && method === 'GET') {
+    const { data, error } = await supabase
+      .from('students')
+      .select('id, full_name, status, levels(name)')
+      .neq('status', 'archive')
+      .order('full_name', { ascending: true });
+    if (error) errFrom(error);
+    return { students: (data || []).map((s) => ({ id: s.id, full_name: s.full_name, status: s.status, level_name: s.levels?.name || '' })) };
   }
   if (pathname === '/students' && method === 'GET') {
     let q = supabase
@@ -2460,18 +2495,43 @@ export async function supabaseApi(path, options = {}) {
     }
     return { ok: true };
   }
+  // —— Espace élève : sa fiche (sans argent), son numéro et sa photo ——
+  if (pathname === '/student/me' && method === 'GET') {
+    const me = await rpc('gsm_student_me');
+    return { ...me, photo_url: await studentPhotoUrl(me?.photo_path) };
+  }
+  if (pathname === '/student/contact' && method === 'POST') {
+    const me = await rpc('gsm_student_update_contact', {
+      p_phone: body.phone ?? null,
+      p_photo_path: body.photo_path ?? null,
+    });
+    return { ...me, photo_url: await studentPhotoUrl(me?.photo_path) };
+  }
+  if (pathname === '/student/photo-url' && method === 'GET') {
+    return { url: await studentPhotoUrl(query.path) };
+  }
+
   if (pathname === '/users' && method === 'GET') {
     const user = await meRole();
     if (user.role !== 'ADMIN') errFrom({ message: 'Réservé aux administrateurs', code: '42501' });
-    const { data, error } = await supabase.from('profiles').select('id, name, email, role, status, must_change_password, created_at');
+    const { data, error } = await supabase.from('profiles').select('id, name, email, role, status, must_change_password, created_at, student_id');
     if (error) errFrom(error);
     return { users: (data || []).map((p) => ({ ...p, username: p.email })) };
   }
   if (pathname === '/users' && method === 'POST') {
     const user = await meRole();
     if (user.role !== 'ADMIN') errFrom({ message: 'Réservé aux administrateurs', code: '42501' });
+    if (body.role === 'ELEVE') {
+      // Compte élève : lié à une fiche élève, le nom vient de la fiche
+      const id = await rpc('gsm_create_student_account', {
+        p_student_id: Number(body.student_id),
+        p_email: String(body.email || body.username || '').trim(),
+        p_password: String(body.password || ''),
+      });
+      return { id };
+    }
     if (!['SECRETAIRE', 'ASSOCIE', 'PROPRIETAIRE'].includes(body.role)) {
-      errFrom({ message: 'Seuls les comptes secrétaire, associé ou propriétaire peuvent être créés ici' });
+      errFrom({ message: 'Seuls les comptes secrétaire, associé, propriétaire ou élève peuvent être créés ici' });
     }
     const email = String(body.email || body.username || '').trim();
     const id = await rpc('gsm_create_staff_user', {
@@ -2489,7 +2549,7 @@ export async function supabaseApi(path, options = {}) {
     const patch = {};
     if (body.name) patch.name = String(body.name).trim();
     if (body.status) patch.status = body.status;
-    const { error } = await supabase.from('profiles').update(patch).eq('id', id).in('role', ['SECRETAIRE', 'ASSOCIE', 'PROPRIETAIRE']);
+    const { error } = await supabase.from('profiles').update(patch).eq('id', id).in('role', ['SECRETAIRE', 'ASSOCIE', 'PROPRIETAIRE', 'ELEVE']);
     if (error) errFrom(error);
     return { ok: true };
   }
