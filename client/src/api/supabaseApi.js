@@ -201,9 +201,13 @@ function runClassTracking(ctx, subjectId = null) {
 }
 
 async function trackedClass(levelId, month, subjectId = null) {
-  await applyDueSubjectChanges();
-  const ctx = await rpc('gsm_class_tracking_context', { p_level_id: levelId, p_month: month || null });
-  const withNotes = await attachSubscriptionNotes(ctx);
+  // Données d'une classe gardées 15 s : la page Profs ne les redemande pas pour chaque prof.
+  // (Le cache est vidé à chaque modification : encaissement, inscription…)
+  const withNotes = await cached(`trk:${levelId}:${month || ''}`, 15000, async () => {
+    await applyDueSubjectChanges();
+    const ctx = await rpc('gsm_class_tracking_context', { p_level_id: levelId, p_month: month || null });
+    return attachSubscriptionNotes(ctx);
+  });
   return { ctx: withNotes, tracking: runClassTracking(withNotes, subjectId) };
 }
 
@@ -243,8 +247,11 @@ function mapSecretaryClassStudents(tracking) {
 }
 
 async function subjectLinesBySubscription(ctx) {
-  const { data: subjects } = await supabase.from('subjects').select('id, name');
-  const { data: teachers } = await supabase.from('teachers').select('id, full_name');
+  // Noms des matières et des profs : 2 requêtes en même temps, gardées 30 s
+  const [{ data: subjects }, { data: teachers }] = await Promise.all([
+    cached('names:subjects', 30000, () => supabase.from('subjects').select('id, name')),
+    cached('names:teachers', 30000, () => supabase.from('teachers').select('id, full_name')),
+  ]);
   const subjectName = Object.fromEntries((subjects || []).map((s) => [Number(s.id), s.name]));
   const teacherName = Object.fromEntries((teachers || []).map((t) => [Number(t.id), t.full_name]));
   const bySub = {};
@@ -419,10 +426,18 @@ async function teacherReportPack(teacherId, month, { levelId, subjectId } = {}) 
     byLevel.get(lid).push(row);
   }
   const sections = [];
+  // Toutes les classes du prof chargées en même temps
+  const loaded = await Promise.all(
+    [...byLevel.keys()].map(async (lid) => {
+      const { ctx, tracking } = await trackedClass(lid, month);
+      const bySub = tracking ? await subjectLinesBySubscription(ctx) : null;
+      return [lid, { ctx, tracking, bySub }];
+    })
+  );
+  const loadedByLevel = new Map(loaded);
   for (const [lid, subjectRows] of byLevel) {
-    const { ctx, tracking } = await trackedClass(lid, month);
+    const { tracking, bySub } = loadedByLevel.get(lid) || {};
     if (!tracking) continue;
-    const bySub = await subjectLinesBySubscription(ctx);
     const students = withSubjectLines(tracking.students || [], bySub);
     for (const row of subjectRows) {
       const sid = Number(row.subject_id);
@@ -458,8 +473,10 @@ async function centerReportPack(month) {
   });
   const classes = [];
   const summary = { total_students: 0, paid_students: 0, unpaid_current: 0, overdue_over_month: 0 };
-  for (const level of sorted) {
-    const pack = await classReportPack(level.id, month);
+  const packs = await Promise.all(sorted.map((level) => classReportPack(level.id, month)));
+  for (let k = 0; k < sorted.length; k += 1) {
+    const level = sorted[k];
+    const pack = packs[k];
     const total = pack.summary?.total_students ?? pack.summary?.total ?? 0;
     if (!total) continue;
     summary.total_students += Number(pack.summary?.total_students || 0);
@@ -677,8 +694,13 @@ async function buildSecretaryPaymentsOverview(month) {
     collection_rate: 0,
   };
 
-  for (const level of levels || []) {
-    const { tracking } = await trackedClass(level.id, m);
+  // Toutes les classes chargées en même temps (avant : l'une après l'autre)
+  const trackedAll = await Promise.all(
+    (levels || []).map((level) => trackedClass(level.id, m).catch(() => ({ tracking: null })))
+  );
+  for (let li = 0; li < (levels || []).length; li += 1) {
+    const level = levels[li];
+    const { tracking } = trackedAll[li] || {};
     if (!tracking) continue;
     const total = tracking.summary.total ?? 0;
     if (total === 0 && cycleKeyOf(level) !== 'independant') continue;
@@ -2561,6 +2583,11 @@ export async function supabaseLogin(email, password) {
 
 export async function supabaseLogout() {
   clearApiCache();
+  try {
+    (await import('./session')).forgetSessionCache();
+  } catch {
+    /* rien */
+  }
   await supabase.auth.signOut();
 }
 
