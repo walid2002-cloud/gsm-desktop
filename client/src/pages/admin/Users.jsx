@@ -30,6 +30,7 @@ export default function AdmUsers({ embedded }) {
   }, []);
 
   const isStudent = form.role === 'ELEVE';
+  const isKiosk = form.role === 'ELEVE_COMMUN';
   useEffect(() => {
     if (isStudent && !students) {
       api('/students/light')
@@ -75,7 +76,9 @@ export default function AdmUsers({ embedded }) {
       setOk(
         isStudent
           ? `Compte élève créé pour ${chosen?.full_name || 'l’élève'}. Donnez-lui son e-mail et son mot de passe.`
-          : 'Compte créé.'
+          : isKiosk
+            ? 'Compte commun créé. Donnez cet e-mail et ce mot de passe aux élèves.'
+            : 'Compte créé.'
       );
       setForm({ ...emptyForm(), role: form.role });
       setStudentQ('');
@@ -163,7 +166,7 @@ export default function AdmUsers({ embedded }) {
                 <tbody>
                   {studentAccounts.map((u) => (
                     <tr key={u.id}>
-                      <td>{u.name}</td>
+                      <td>{u.student_id ? u.name : <strong>Compte commun (tous les élèves)</strong>}</td>
                       <td>{u.username}</td>
                       <td>{statusLabel(u.status)}</td>
                       <td>
@@ -198,7 +201,8 @@ export default function AdmUsers({ embedded }) {
                 <option value="SECRETAIRE">Secrétaire</option>
                 <option value="ASSOCIE">Associé (lecture seule)</option>
                 <option value="PROPRIETAIRE">Propriétaire (tableau de bord seulement)</option>
-                <option value="ELEVE">Élève (ajoute son numéro et sa photo)</option>
+                <option value="ELEVE_COMMUN">Élèves — compte commun (tous les élèves)</option>
+                <option value="ELEVE">Élève — compte individuel</option>
               </select>
             </div>
 
@@ -247,6 +251,11 @@ export default function AdmUsers({ embedded }) {
                   </>
                 )}
               </div>
+            ) : isKiosk ? (
+              <p className="muted" style={{ margin: '0 0 10px' }}>
+                Un seul compte pour tous les élèves : ils cherchent leur nom puis ajoutent leur numéro et leur photo
+                (seulement ce qui manque).
+              </p>
             ) : (
               <div className="field">
                 <label htmlFor="u-name">Nom affiché</label>
@@ -261,7 +270,9 @@ export default function AdmUsers({ embedded }) {
             )}
 
             <div className="field">
-              <label htmlFor="u-email">{isStudent ? 'E-mail (Gmail) de l’élève' : 'E-mail (Gmail)'}</label>
+              <label htmlFor="u-email">
+                {isStudent ? 'E-mail (Gmail) de l’élève' : isKiosk ? 'E-mail (Gmail) du compte commun' : 'E-mail (Gmail)'}
+              </label>
               <input
                 id="u-email"
                 type="email"
@@ -289,7 +300,7 @@ export default function AdmUsers({ embedded }) {
               <small className="muted">6 caractères minimum. Le navigateur ne le remplit plus tout seul.</small>
             </div>
             <button className="btn" disabled={saving}>
-              {saving ? 'Création…' : isStudent ? 'Créer le compte élève' : 'Créer'}
+              {saving ? 'Création…' : isStudent ? 'Créer le compte élève' : isKiosk ? 'Créer le compte commun' : 'Créer'}
             </button>
           </form>
         </div>

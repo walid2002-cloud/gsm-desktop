@@ -55,3 +55,20 @@
 @keyframes stIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .st-card, .st-ok { animation: none; } .st-save { transition: none; } }
 @media (max-width: 360px) { .st-brand span { display: none; } .st-hello { font-size: 22px; } }
+.st-results { display: flex; flex-direction: column; gap: 8px; }
+.st-result { display: flex; justify-content: space-between; align-items: center; gap: 10px; width: 100%; text-align: left; padding: 14px; min-height: 60px;
+  border-radius: 14px; border: 1.5px solid #ece4f7; background: #fff; cursor: pointer; font: inherit; color: inherit; transition: border-color .2s, transform .2s; }
+.st-result:hover, .st-result:focus-visible { border-color: var(--violet); transform: translateY(-1px); }
+.st-result-name { display: flex; flex-direction: column; min-width: 0; }
+.st-result-name strong { overflow-wrap: anywhere; }
+.st-result-name small { color: #6b6386; }
+.st-result-tag { flex-shrink: 0; font-size: 12.5px; font-weight: 700; color: #b45309; background: #fef3c7; border-radius: 999px; padding: 4px 10px; }
+.st-result-tag.ok { color: #15803d; background: #dcfce7; }
+.st-back { align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; background: none; border: 0; color: var(--gsm); font-weight: 700; cursor: pointer; min-height: 36px; padding: 0; }
+.st-already { display: flex; align-items: center; gap: 8px; margin: 0; padding: 10px 12px; border-radius: 12px; background: #e8f8ef; color: #15803d; font-weight: 600; font-size: 14px; }
+.st-done { align-items: center; text-align: center; }
+.st-done-ic { width: 84px; height: 84px; border-radius: 50%; display: grid; place-items: center; color: #fff;
+  background: linear-gradient(135deg, #22c55e, #15803d); box-shadow: 0 14px 30px -14px rgba(21, 128, 61, .8); animation: stPop .5s cubic-bezier(.2,1.4,.4,1) both; }
+.st-done .st-save { width: 100%; }
+@keyframes stPop { from { transform: scale(.4); opacity: 0; } to { transform: none; opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .st-done-ic { animation: none; } .st-result { transition: none; } }
