@@ -1727,6 +1727,47 @@ export async function supabaseApi(path, options = {}) {
   }
 
   // —— Charges ——
+  // —— Avances aux profs (case des charges) ——
+  if (parts[0] === 'teacher-advances') {
+    if (method === 'GET') {
+      const month = String(query.month || new Date().toISOString().slice(0, 7)).slice(0, 7);
+      const [advances, fin] = await Promise.all([
+        rpc('gsm_teacher_advances', { p_month: month }),
+        payrollFinance(month).catch(() => null),
+      ]);
+      const list = Array.isArray(advances) ? advances : [];
+      let teachers = [];
+      if (fin) {
+        const board = buildSalaryBoard(month, payrollCtxFromFinance(fin));
+        const byId = new Map((board.cards || []).map((c) => [Number(c.teacher_id), c]));
+        teachers = (fin.teachers || [])
+          .filter((t) => !t.status || t.status === 'active')
+          .map((t) => {
+            const c = byId.get(Number(t.id));
+            const salary = Math.round(Number(c?.amount || 0) * 100) / 100;
+            const paid = Math.round(Number(c?.paid || 0) * 100) / 100;
+            return { id: Number(t.id), name: t.full_name, salary, paid, remaining: Math.max(0, Math.round((salary - paid) * 100) / 100) };
+          })
+          .sort((a, b) => String(a.name).localeCompare(String(b.name), 'fr'));
+      }
+      const total = Math.round(list.reduce((a, x) => a + Number(x.amount || 0), 0) * 100) / 100;
+      return { month, advances: list, total, count: list.length, teachers };
+    }
+    if (method === 'POST') {
+      memo.clear?.();
+      return rpc('gsm_record_teacher_advance', {
+        p_teacher_id: Number(body.teacher_id),
+        p_amount: Number(body.amount),
+        p_date: body.date || null,
+        p_note: body.note || null,
+      });
+    }
+    if (method === 'DELETE' && parts[1]) {
+      memo.clear?.();
+      return rpc('gsm_delete_teacher_advance', { p_id: Number(parts[1]) });
+    }
+  }
+
   if (parts[0] === 'charges') {
     if (method === 'GET') {
       let q = supabase.from('charges').select('*').order('charge_date', { ascending: false });
