@@ -165,6 +165,17 @@ async function adminFinance(month) {
   });
 }
 
+/** Données de paie (sans les charges) : admin, secrétaire, associé, propriétaire. */
+async function payrollFinance(month) {
+  return cached(`pay:${month || ''}`, 15000, async () => {
+    const [fin, rateChanges] = await Promise.all([
+      rpc('gsm_payroll_context', { p_month: month || null }),
+      fetchRateChanges(),
+    ]);
+    return { ...fin, charges: [], teacher_rate_changes: rateChanges };
+  });
+}
+
 /** Enrichit les abonnements avec nom/téléphone (requis par classTracking). */
 function enrichTrackingInput(ctx) {
   const students = ctx.students || [];
@@ -2134,7 +2145,7 @@ export async function supabaseApi(path, options = {}) {
         const board = buildSalaryBoard(month, payrollCtxFromFinance(fin));
         const card = (board.cards || []).find((c) => Number(c.teacher_id) === teacherId);
         const tname = (fin.teachers || []).find((t) => Number(t.id) === teacherId)?.full_name || card?.teacher_name || 'Professeur';
-        const { groups, amount } = buildTeacherGroups(ownerTeacherSections(fin, teacherId), card?.lines || []);
+        const { groups, amount } = buildTeacherGroups(ownerTeacherSections(fin, teacherId), card?.lines || [], { paidOnly: true });
         const html = buildTeacherSalaryPdfHtml({
           teacherName: tname,
           periodLabel: formatMonthLabel(month),
@@ -2151,7 +2162,7 @@ export async function supabaseApi(path, options = {}) {
         const board = buildSalaryBoard(month, payrollCtxFromFinance(fin));
         const card = (board.cards || []).find((c) => Number(c.teacher_id) === teacherId);
         const scoped = !!(levelId || subjectId);
-        const { groups, amount } = buildTeacherGroups(pack.sections || [], card?.lines || [], { scoped });
+        const { groups, amount } = buildTeacherGroups(pack.sections || [], card?.lines || [], { scoped, paidOnly: true });
         const html = buildTeacherSalaryPdfHtml({
           teacherName: pack.teacher.full_name,
           periodLabel: formatMonthLabel(month) + (pack.scope_label ? ` · ${pack.scope_label}` : ''),
@@ -2165,13 +2176,26 @@ export async function supabaseApi(path, options = {}) {
         return { __html: html, filename: `GSM_prof_${safeTeacher}_${month}.pdf` };
       }
       if (user.role === 'SECRETAIRE') {
-        // Secrétaire : mêmes groupes, tous les noms, sans montants
-        const { groups } = buildTeacherGroups(pack.sections || [], null);
+        // Secrétaire : elle paie les profs → tous les élèves par groupe + le salaire exact
+        let fin = null;
+        try {
+          fin = await payrollFinance(month);
+        } catch {
+          fin = null; // fonction pas encore installée : fiche avec les noms seulement
+        }
+        const scoped = !!(levelId || subjectId);
+        let card = null;
+        if (fin) {
+          const board = buildSalaryBoard(month, payrollCtxFromFinance(fin));
+          card = (board.cards || []).find((c) => Number(c.teacher_id) === teacherId) || null;
+        }
+        const { groups, amount } = buildTeacherGroups(pack.sections || [], fin ? card?.lines || [] : null, { scoped, paidOnly: true });
+        const paid = scoped ? 0 : Number(card?.paid || 0);
         const html = buildTeacherSalaryPdfHtml({
           teacherName: pack.teacher.full_name,
-          periodLabel: formatMonthLabel(month),
+          periodLabel: formatMonthLabel(month) + (pack.scope_label ? ` · ${pack.scope_label}` : ''),
           groups,
-          salary: null,
+          salary: fin ? { amount, paid, remaining: Math.max(0, Math.round((amount - paid) * 100) / 100) } : null,
         });
         return { __html: html, filename: `GSM_prof_${safeTeacher}_${month}.pdf` };
       }

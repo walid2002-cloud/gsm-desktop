@@ -59,10 +59,16 @@ const finPdf = { ...fin, levels: [{ id: 1, name: '1ère Bac' }], subjects: [{ id
   students: [{ id: 1, full_name: 'A', status: 'active' }, { id: 2, full_name: 'B', status: 'active' }, { id: 3, full_name: 'C', status: 'active' }, { id: 4, full_name: 'Parti', status: 'inactive' }] };
 const secs = ownerTeacherSections(finPdf, 7);
 t('PDF : un groupe « 1ère Bac — Maths » avec les 3 élèves actifs', secs.length === 1 && secs[0].payment_lists.paid.length === 3, JSON.stringify(secs));
-const { groups, amount } = buildTeacherGroups(secs, realBoard.cards[0].lines);
+const { groups, amount } = buildTeacherGroups(secs, realBoard.cards[0].lines, { paidOnly: true });
 t('PDF : salaire = salaire du tableau de bord (600)', near(amount, realBoard.cards[0].amount) && near(amount, 600), String(amount));
-t('PDF : élève qui n’a pas payé est quand même listé', groups[0].students.some((x) => x.name === 'C' && x.paid === 0));
+t('PDF : seuls les élèves qui ont payé sont listés (C absent)', groups[0].students.length === 2 && !groups[0].students.some((x) => x.name === 'C'), JSON.stringify(groups[0].students));
 const html = buildTeacherSalaryPdfHtml({ teacherName: 'Prof Manoub', periodLabel: 'Décembre 2026', groups, salary: { amount, paid: 0, remaining: amount } });
 t('PDF : contient le nom du prof, les élèves et le salaire', html.includes('Prof Manoub') && html.includes('>A<') !== undefined && /600/.test(html) && html.includes('1ère Bac'));
 t('PDF : un autre prof n’a aucun groupe', ownerTeacherSections(finPdf, 99).length === 0);
+// Fiche PDF sur une page : élèves payés seulement, nombre par groupe, salaire
+const pdf1 = buildTeacherSalaryPdfHtml({ teacherName: 'Prof Manoub', periodLabel: 'décembre 2026', groups, salary: { amount, paid: 0, remaining: amount } });
+t('Fiche : colonne « Élèves payés » et aucun non-payé', pdf1.includes('Élèves payés') && !pdf1.includes('>C<') && !pdf1.includes('pas encore payé'));
+t('Fiche : une seule page (hauteur fixée A4, rien ne déborde)', pdf1.includes('height: 276mm') && pdf1.includes('overflow: hidden'));
+const fallback = buildTeacherGroups([{ level_name: '1ère Bac', subject_name: 'Maths', payment_lists: { paid: [{ student_id: 1, full_name: 'A' }], unpaid: [{ student_id: 3, full_name: 'C' }] } }], null, { paidOnly: true });
+t('Sans montants : seuls les élèves de la liste « payé »', fallback.groups[0].students.length === 1 && fallback.groups[0].students[0].name === 'A');
 console.log(`\n${ok} réussis, ${ko} échoués`); if (ko) process.exit(1);
