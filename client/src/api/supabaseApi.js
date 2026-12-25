@@ -2507,6 +2507,17 @@ export async function supabaseApi(path, options = {}) {
     });
     return { ...me, photo_url: await studentPhotoUrl(me?.photo_path) };
   }
+  // —— Compte commun des élèves : chercher son nom, compléter numéro + photo ——
+  if (pathname === '/kiosk/students' && method === 'GET') {
+    return { students: (await rpc('gsm_kiosk_find_students', { p_q: String(query.q || '') })) || [] };
+  }
+  if (pathname === '/kiosk/fill' && method === 'POST') {
+    return rpc('gsm_kiosk_fill', {
+      p_student_id: Number(body.student_id),
+      p_phone: body.phone || null,
+      p_photo_path: body.photo_path || null,
+    });
+  }
   if (pathname === '/student/photo-url' && method === 'GET') {
     return { url: await studentPhotoUrl(query.path) };
   }
@@ -2521,6 +2532,14 @@ export async function supabaseApi(path, options = {}) {
   if (pathname === '/users' && method === 'POST') {
     const user = await meRole();
     if (user.role !== 'ADMIN') errFrom({ message: 'Réservé aux administrateurs', code: '42501' });
+    if (body.role === 'ELEVE_COMMUN') {
+      // Un seul compte pour tous les élèves (ils cherchent leur nom)
+      const id = await rpc('gsm_create_student_kiosk_account', {
+        p_email: String(body.email || body.username || '').trim(),
+        p_password: String(body.password || ''),
+      });
+      return { id };
+    }
     if (body.role === 'ELEVE') {
       // Compte élève : lié à une fiche élève, le nom vient de la fiche
       const id = await rpc('gsm_create_student_account', {
