@@ -613,7 +613,7 @@ export function buildTeacherSalaryPdfHtml({ teacherName, periodLabel, groups = [
     * { box-sizing: border-box; }
     html, body { margin: 0; }
     body { font-family: 'Plus Jakarta Sans', 'Segoe UI', Arial, sans-serif; color: #1f1633; font-size: 11px; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-    .page { height: 276mm; overflow: hidden; display: flex; flex-direction: column; }
+    .page { page-break-inside: avoid; break-inside: avoid; }
     .tp-head { border-bottom: 3px solid #4c1c82; padding-bottom: 6px; margin-bottom: 8px; }
     .tp-school { font-size: 10px; letter-spacing: .08em; text-transform: uppercase; color: #6d28d9; font-weight: 700; }
     h1 { margin: 1px 0; font-size: 22px; }
@@ -639,7 +639,7 @@ export function buildTeacherSalaryPdfHtml({ teacherName, periodLabel, groups = [
     .bar span { color: #fff; font-weight: 800; font-size: 14px; }
     .bar-m { font-weight: 800; color: #4c1c82; white-space: nowrap; min-width: 26mm; text-align: right; }
     .tp-note { font-size: 9px; color: #5b5370; margin: 1mm 0 0; }
-    .tp-sign { display: flex; gap: 24px; margin-top: auto; padding-top: 4mm; }
+    .tp-sign { display: flex; gap: 24px; margin-top: 18mm; page-break-inside: avoid; }
     .tp-sign div { flex: 1; border-top: 1px solid #b9b0cc; padding-top: 4px; color: #5b5370; font-size: 9.5px; height: 16mm; }
   </style></head><body><div class="page">${body}</div></body></html>`;
 }
