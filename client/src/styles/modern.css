@@ -3465,3 +3465,64 @@ input:focus, select:focus, textarea:focus { box-shadow: 0 0 0 4px color-mix(in s
   .page-hero::after, .toast-success, .toast-error { animation: none !important; }
   .btn:active:not(:disabled) { transform: none; }
 }
+
+/* ===== Animations 2 : entrées en cascade, icônes vivantes, fond animé ===== */
+/* Cartes qui arrivent les unes après les autres (une seule fois, transform/opacité uniquement) */
+.stat-v2, .hub-card, .salary-card, .prof-card, .card.table-card {
+  animation: rise3d .55s cubic-bezier(.2,.8,.2,1) backwards;
+}
+:is(.grid, .salary-grid, .hub-grid) > :nth-child(1) { animation-delay: .03s; }
+:is(.grid, .salary-grid, .hub-grid) > :nth-child(2) { animation-delay: .08s; }
+:is(.grid, .salary-grid, .hub-grid) > :nth-child(3) { animation-delay: .13s; }
+:is(.grid, .salary-grid, .hub-grid) > :nth-child(4) { animation-delay: .18s; }
+:is(.grid, .salary-grid, .hub-grid) > :nth-child(5) { animation-delay: .23s; }
+:is(.grid, .salary-grid, .hub-grid) > :nth-child(6) { animation-delay: .28s; }
+:is(.grid, .salary-grid, .hub-grid) > :nth-child(n+7) { animation-delay: .32s; }
+@keyframes rise3d {
+  from { opacity: 0; transform: perspective(900px) translateY(16px) rotateX(8deg) scale(.985); }
+  to { opacity: 1; transform: none; }
+}
+
+/* Menu : l'élément survolé glisse, l'icône active pulse doucement */
+.navlink { position: relative; }
+.navlink:hover .navlink-icon { transform: translateX(2px) scale(1.08); }
+.navlink .navlink-icon { transition: transform .25s cubic-bezier(.2,.8,.2,1); }
+.navlink.active .navlink-icon { animation: iconPulse 2.6s ease-in-out infinite; }
+@keyframes iconPulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.12); } }
+
+/* Icônes des cartes : petit rebond au survol */
+.stat-v2:hover .stat-v2-head svg, .hub-card:hover svg, .salary-card:hover .avatar {
+  animation: iconBounce .5s cubic-bezier(.2,.8,.2,1);
+}
+@keyframes iconBounce { 0% { transform: scale(1); } 40% { transform: scale(1.18) rotate(-6deg); } 100% { transform: scale(1); } }
+
+/* Bandeau des pages : dégradé qui respire lentement */
+.page-hero, .dash-hero {
+  background-size: 180% 180% !important;
+  animation: heroGradient 14s ease-in-out infinite alternate;
+}
+@keyframes heroGradient { from { background-position: 0% 40%; } to { background-position: 100% 60%; } }
+
+/* Barres de progression qui se remplissent */
+.progress-fill { animation: fillBar .9s .2s cubic-bezier(.2,.8,.2,1) backwards; transform-origin: left; }
+@keyframes fillBar { from { transform: scaleX(0); } }
+
+/* Badges de statut : apparition */
+.badge { animation: popIn .35s cubic-bezier(.2,.8,.2,1) backwards; }
+@keyframes popIn { from { opacity: 0; transform: scale(.8); } }
+
+/* Fenêtre de connexion : logo qui flotte en 3D */
+.login-card .brand-mark, .login-brand img, .login-logo {
+  animation: float3d 5s ease-in-out infinite;
+}
+@keyframes float3d {
+  0%, 100% { transform: perspective(600px) rotateY(0deg) translateY(0); }
+  50% { transform: perspective(600px) rotateY(14deg) translateY(-4px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stat-v2, .hub-card, .salary-card, .prof-card, .card.table-card, .badge, .progress-fill,
+  .page-hero, .dash-hero, .navlink.active .navlink-icon, .login-card .brand-mark, .login-brand img, .login-logo {
+    animation: none !important;
+  }
+}
