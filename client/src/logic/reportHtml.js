@@ -556,6 +556,7 @@ function moneyPlain(n) {
 export function buildTeacherSalaryPdfHtml({ teacherName, periodLabel, groups = [], salary = null, schoolName = 'GSM Mohammedia' }) {
   const withMoney = !!salary;
   const totalStudents = groups.reduce((a, g) => a + g.students.length, 0);
+  const groupCount = groups.length;
   const salaryBlock = withMoney
     ? `<div class="sal-box">
         <div class="sal-main"><div class="sal-l">Salaire du mois</div><div class="sal-v">${moneyPlain(salary.amount)}</div></div>
@@ -565,15 +566,20 @@ export function buildTeacherSalaryPdfHtml({ teacherName, periodLabel, groups = [
     : '';
   const groupHtml = groups
     .map((g) => {
+      const paidCount = g.students.filter((st) => Number(st.paid) > 0).length;
       const rows = g.students
-        .map(
-          (st, i) => `<tr><td class="n">${i + 1}</td><td>${esc(st.name)}</td>${
-            withMoney ? `<td class="r">${moneyPlain(st.paid)}</td><td class="r"><strong>${moneyPlain(st.share)}</strong></td>` : ''
-          }</tr>`
-        )
+        .map((st, i) => {
+          const hasPaid = Number(st.paid) > 0;
+          return `<tr${withMoney && !hasPaid ? ' class="np"' : ''}><td class="n">${i + 1}</td><td>${esc(st.name)}</td>${
+            withMoney
+              ? `<td class="r">${hasPaid ? moneyPlain(st.paid) : '—'}</td><td class="r">${hasPaid ? `<strong>${moneyPlain(st.share)}</strong>` : '—'}</td>`
+              : ''
+          }</tr>`;
+        })
         .join('');
+      const count = `${g.students.length} élève${g.students.length > 1 ? 's' : ''}${withMoney ? ` · ${paidCount} ont payé` : ''}`;
       return `<div class="grp">
-        <h2 class="grp-title">${esc(g.title)} <span>${g.students.length} élève${g.students.length > 1 ? 's' : ''}</span></h2>
+        <h2 class="grp-title">${esc(g.title)} <span>${count}</span></h2>
         <table class="grp-table">
           <thead><tr><th class="n">#</th><th>Élève</th>${withMoney ? '<th class="r">Payé ce mois</th><th class="r">Part du professeur</th>' : ''}</tr></thead>
           <tbody>${rows || `<tr><td colspan="${withMoney ? 4 : 2}">Aucun élève</td></tr>`}</tbody>
@@ -587,11 +593,12 @@ export function buildTeacherSalaryPdfHtml({ teacherName, periodLabel, groups = [
       <div>
         <div class="tp-school">${esc(schoolName)}</div>
         <h1>${esc(teacherName)}</h1>
-        <div class="tp-period">${esc(periodLabel)} · ${totalStudents} élève${totalStudents > 1 ? 's' : ''} ayant payé</div>
+        <div class="tp-period">${esc(periodLabel)} · ${totalStudents} élève${totalStudents > 1 ? 's' : ''} · ${groupCount} groupe${groupCount > 1 ? 's' : ''}</div>
       </div>
     </div>
     ${salaryBlock}
-    ${groupHtml || '<p>Aucun élève ayant payé ce mois pour ce professeur.</p>'}
+    ${groupHtml || '<p>Aucun élève pour ce professeur.</p>'}
+    ${withMoney ? '<p class="tp-note">« — » : pas encore payé ce mois, ne compte pas dans le salaire.</p>' : ''}
     ${withMoney ? `<div class="tp-total"><span>Total = salaire du mois</span><strong>${moneyPlain(salary.amount)}</strong></div>` : ''}
     <div class="tp-sign"><div>Signature du professeur</div><div>Cachet et signature du centre</div></div>`;
   return `<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>${esc(teacherName)} — ${esc(periodLabel)}</title>
@@ -619,6 +626,8 @@ export function buildTeacherSalaryPdfHtml({ teacherName, periodLabel, groups = [
     .grp-table .n { width: 32px; color: #8a83a0; }
     .grp-table .r { text-align: right; white-space: nowrap; }
     .grp-table tfoot td { background: #faf7ff; font-weight: 600; border-bottom: 0; }
+    .grp-table tr.np td { color: #8a83a0; }
+    .tp-note { font-size: 10.5px; color: #5b5370; margin: 4px 0 0; }
     .tp-total { display: flex; justify-content: space-between; align-items: center; margin-top: 10px; padding: 10px 14px; border: 2px solid #4c1c82; border-radius: 10px; font-size: 14px; }
     .tp-total strong { font-size: 20px; color: #4c1c82; }
     .tp-sign { display: flex; gap: 30px; margin-top: 34px; page-break-inside: avoid; }

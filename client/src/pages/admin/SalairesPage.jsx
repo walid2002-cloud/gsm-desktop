@@ -4,6 +4,7 @@ import Modal from '../../components/shared/Modal';
 import { buildSalaryReportHtml } from '../../logic/salaryReportHtml';
 import { formatMoneyExact as formatMoney } from '../../utils/format';
 import { printHtml } from '../../utils/printHtml';
+import { buildTeacherReportPath, generateReportPdf } from '../../utils/reportPdf';
 import { FileDown, Users, CheckCircle2, HandCoins } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import MonthPicker from '../../components/shared/MonthPicker';
@@ -45,6 +46,11 @@ export default function SalairesPage() {
 
   function printBoard(teacherId) {
     if (!board) return;
+    if (teacherId) {
+      // Fiche du prof : tous ses élèves par groupe + son salaire
+      generateReportPdf(buildTeacherReportPath(teacherId, month)).catch((e) => setErr(e.message || 'Erreur PDF'));
+      return;
+    }
     const html = buildSalaryReportHtml(board, { teacherId, monthLabel: formatMonthLabel(month) });
     printHtml(html);
   }
