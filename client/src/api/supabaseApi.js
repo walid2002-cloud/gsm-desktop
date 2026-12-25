@@ -6,7 +6,7 @@ import { buildSalaryBoard, getTeacherPaymentSummary, teacherPayrollSynthesis, te
 import { buildClassPaymentTracking } from '../logic/classTracking.js';
 import { buildClassReportHtml, buildCenterReportHtml, buildTeacherReportHtml, buildTeacherSalaryPdfHtml } from '../logic/reportHtml.js';
 import { buildTeacherGroups } from '../logic/teacherSheet.js';
-import { dayCash, monthSummary, teamCards } from '../logic/ownerDashboard.js';
+import { dayCash, monthSummary, teamCards, ownerTeacherSections } from '../logic/ownerDashboard.js';
 import { formatMonthLabel } from '../utils/month.js';
 import { previewStudentsFromRows, buildCommitPayload } from '../logic/importStudents.js';
 import { buildWhatsAppPayload } from '../logic/whatsapp.js';
@@ -2128,6 +2128,21 @@ export async function supabaseApi(path, options = {}) {
       const levelId = query.level_id ? Number(query.level_id) : null;
       const subjectId = query.subject_id ? Number(query.subject_id) : null;
       const user = await meRole();
+      if (user.role === 'PROPRIETAIRE') {
+        // Propriétaire : fiche du prof (tous ses élèves par groupe + salaire) depuis les chiffres du mois
+        const fin = await adminFinance(month);
+        const board = buildSalaryBoard(month, payrollCtxFromFinance(fin));
+        const card = (board.cards || []).find((c) => Number(c.teacher_id) === teacherId);
+        const tname = (fin.teachers || []).find((t) => Number(t.id) === teacherId)?.full_name || card?.teacher_name || 'Professeur';
+        const { groups, amount } = buildTeacherGroups(ownerTeacherSections(fin, teacherId), card?.lines || []);
+        const html = buildTeacherSalaryPdfHtml({
+          teacherName: tname,
+          periodLabel: formatMonthLabel(month),
+          groups,
+          salary: { amount, paid: Number(card?.paid || 0), remaining: Math.max(0, Math.round((amount - Number(card?.paid || 0)) * 100) / 100) },
+        });
+        return { __html: html, filename: `GSM_prof_${String(tname).replace(/[^\wÀ-ÿ]+/g, '_')}_${month}.pdf` };
+      }
       const pack = await teacherReportPack(teacherId, month, { levelId, subjectId });
       const safeTeacher = String(pack.teacher.full_name || teacherId).replace(/[^\wÀ-ÿ]+/g, '_');
       // Fiche simple : tous ses élèves, groupe par groupe (classe — matière), et son salaire

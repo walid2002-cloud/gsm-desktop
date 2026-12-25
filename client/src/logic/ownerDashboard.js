@@ -104,3 +104,29 @@ export function initials(name) {
     .filter(Boolean);
   return ((parts[0]?.[0] || '') + (parts[1]?.[0] || parts[0]?.[1] || '')).toUpperCase() || '?';
 }
+
+/**
+ * Sections « classe — matière » d'un prof, avec tous ses élèves actifs,
+ * à partir des données financières (le propriétaire n'a pas accès direct aux tables).
+ * Format compatible avec buildTeacherGroups (payment_lists.paid).
+ */
+export function ownerTeacherSections(fin, teacherId) {
+  const tid = Number(teacherId);
+  const students = new Map((fin?.students || []).filter((s) => s.status === 'active').map((s) => [Number(s.id), s]));
+  const subs = new Map((fin?.subscriptions || []).filter((s) => s.status === 'active').map((s) => [Number(s.id), s]));
+  const levels = new Map((fin?.levels || []).map((l) => [Number(l.id), l.name]));
+  const subjects = new Map((fin?.subjects || []).map((s) => [Number(s.id), s.name]));
+  const secs = new Map();
+  for (const ss of fin?.subscription_subjects || []) {
+    if (Number(ss.teacher_id) !== tid) continue;
+    const sub = subs.get(Number(ss.subscription_id));
+    const st = sub && students.get(Number(sub.student_id));
+    if (!st) continue;
+    const level_name = levels.get(Number(sub.level_id)) || '—';
+    const subject_name = subjects.get(Number(ss.subject_id)) || '—';
+    const k = `${level_name}|${subject_name}`;
+    if (!secs.has(k)) secs.set(k, { level_name, subject_name, payment_lists: { paid: [] } });
+    secs.get(k).payment_lists.paid.push({ student_id: st.id, full_name: st.full_name });
+  }
+  return [...secs.values()];
+}

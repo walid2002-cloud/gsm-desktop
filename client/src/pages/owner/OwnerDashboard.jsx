@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowDownLeft, ArrowUpRight, Briefcase, ChevronDown, Crown, LogOut, Sparkles, Wallet, X } from 'lucide-react';
+import { ArrowDownLeft, ArrowUpRight, Briefcase, ChevronDown, Crown, FileDown, Loader2, LogOut, Sparkles, Wallet, X } from 'lucide-react';
+import { buildTeacherReportPath, generateReportPdf } from '../../utils/reportPdf';
 import '@fontsource/poppins/400.css';
 import '@fontsource/poppins/600.css';
 import '@fontsource/poppins/700.css';
@@ -242,6 +243,8 @@ function DetailSheet({ open, title, tone, items, total, onClose }) {
 /* ---------- page ---------- */
 export default function OwnerDashboard() {
   const { user, logout } = useAuth();
+  const [pdfBusy, setPdfBusy] = useState(null);
+  const [pdfErr, setPdfErr] = useState('');
   const [data, setData] = useState(null);
   const [err, setErr] = useState(null);
   const [which, setWhich] = useState('today');
@@ -259,6 +262,18 @@ export default function OwnerDashboard() {
     load();
   }, [load]);
   useReveal(data);
+
+  const downloadPdf = useCallback(
+    (p) => {
+      if (!data) return;
+      setPdfErr('');
+      setPdfBusy(p.id);
+      generateReportPdf(buildTeacherReportPath(p.id, data.month))
+        .catch((e) => setPdfErr(e.message || 'PDF impossible'))
+        .finally(() => setPdfBusy(null));
+    },
+    [data],
+  );
 
   // Confettis quand le bloc « gagné » apparaît
   useEffect(() => {
@@ -420,6 +435,7 @@ export default function OwnerDashboard() {
         {data.team.length > 0 && (
           <section className="ow-team-wrap reveal" aria-labelledby="ow-team-title">
             <h2 id="ow-team-title" className="ow-h2">Tes profs ce mois-ci</h2>
+            {pdfErr && <p className="ow-pdf-err" role="alert">{pdfErr}</p>}
             <div className="ow-team">
               {data.team.map((p) => (
                 <article key={p.id} className="ow-person leaf-m reveal">
@@ -430,6 +446,17 @@ export default function OwnerDashboard() {
                       <small>{p.paid} élève{p.paid > 1 ? 's' : ''} sur {p.enrolled} ont payé · {p.pct} %</small>
                       <div className="ow-bar" aria-hidden="true"><i style={{ '--w': `${p.pct}%` }} /></div>
                     </div>
+                    <button
+                      type="button"
+                      className="ow-pdf-btn"
+                      onClick={() => downloadPdf(p)}
+                      disabled={pdfBusy === p.id}
+                      aria-label={`Télécharger le PDF de ${p.name}`}
+                      title="Télécharger le PDF (élèves + salaire)"
+                    >
+                      {pdfBusy === p.id ? <Loader2 size={18} className="spin" /> : <FileDown size={18} />}
+                      <span>PDF</span>
+                    </button>
                   </div>
                   <div className="ow-person-row r-in"><span>A rapporté</span><b className="tnum">{money(p.brought)}</b></div>
                   <div className="ow-person-row r-sal"><span>Son salaire</span><b className="tnum">{money(p.salary)}</b></div>
