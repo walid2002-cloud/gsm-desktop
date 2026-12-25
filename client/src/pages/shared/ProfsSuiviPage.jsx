@@ -34,7 +34,6 @@ export default function ProfsSuiviPage({ embedded = false }) {
   const [levelFilter, setLevelFilter] = useState('all');
   const [copied, setCopied] = useState(false);
   const [studentsTeacherId, setStudentsTeacherId] = useState(null);
-  const [stFilter, setStFilter] = useState('all');
   const [stLevel, setStLevel] = useState('all');
   const [stSearch, setStSearch] = useState('');
 
@@ -85,20 +84,18 @@ export default function ProfsSuiviPage({ embedded = false }) {
     const q = stSearch.trim().toLowerCase();
     const map = new Map();
     for (const st of studentsTeacher.students || []) {
-      if (stFilter === 'paid' && !st.paid) continue;
-      if (stFilter === 'unpaid' && st.paid) continue;
+      if (!st.paid) continue; // seulement les élèves qui ont payé (les non payés : « Voir les non payés »)
       if (stLevel !== 'all' && Number(st.level_id) !== Number(stLevel)) continue;
       if (q && !String(st.full_name).toLowerCase().includes(q)) continue;
       if (!map.has(st.level_name)) map.set(st.level_name, []);
       map.get(st.level_name).push(st);
     }
     return [...map.entries()];
-  }, [studentsTeacher, stFilter, stLevel, stSearch]);
+  }, [studentsTeacher, stLevel, stSearch]);
 
   function openStudents(teacherId) {
     setSelectedTeacherId(null);
     setStudentsTeacherId(teacherId);
-    setStFilter('all');
     setStLevel('all');
     setStSearch('');
   }
@@ -175,10 +172,10 @@ export default function ProfsSuiviPage({ embedded = false }) {
           <div className="topbar" style={{ marginBottom: 12 }}>
             <div>
               <h3 style={{ margin: 0 }}>
-                {studentsTeacher.teacher_name} — Ses élèves ({studentsTeacher.enrolled})
+                {studentsTeacher.teacher_name} — Élèves payés ({studentsTeacher.paid})
               </h3>
               <p className="muted" style={{ margin: '4px 0 0' }}>
-                {studentsTeacher.paid} ont payé · {studentsTeacher.remaining} n’ont pas encore payé · {formatMonthFr(month)}
+                {formatMonthFr(month)} · les élèves qui n’ont pas payé sont dans « Voir les non payés »
               </p>
             </div>
             <input
@@ -192,21 +189,6 @@ export default function ProfsSuiviPage({ embedded = false }) {
             />
           </div>
           <div className="filters-bar card" style={{ marginBottom: 12 }}>
-            {[
-              ['all', `Tous (${studentsTeacher.enrolled})`],
-              ['paid', `Payés (${studentsTeacher.paid})`],
-              ['unpaid', `Non payés (${studentsTeacher.remaining})`],
-            ].map(([k, label]) => (
-              <button
-                key={k}
-                type="button"
-                className={`btn btn-sm allow-readonly ${stFilter === k ? '' : 'secondary'}`}
-                onClick={() => setStFilter(k)}
-              >
-                {label}
-              </button>
-            ))}
-            <span style={{ width: 1, alignSelf: 'stretch', background: 'var(--border)', margin: '0 4px' }} aria-hidden="true" />
             <button
               type="button"
               className={`btn btn-sm allow-readonly ${stLevel === 'all' ? '' : 'secondary'}`}
@@ -221,23 +203,22 @@ export default function ProfsSuiviPage({ embedded = false }) {
                 className={`btn btn-sm allow-readonly ${Number(stLevel) === Number(lv.level_id) ? '' : 'secondary'}`}
                 onClick={() => setStLevel(lv.level_id)}
               >
-                {lv.level_name} ({lv.enrolled})
+                {lv.level_name} ({lv.paid})
               </button>
             ))}
           </div>
-          {studentsGrouped.length === 0 && <div className="card empty-state">Aucun élève pour ce filtre.</div>}
+          {studentsGrouped.length === 0 && <div className="card empty-state">Aucun élève payé pour ce filtre.</div>}
           {studentsGrouped.map(([levelName, list]) => (
             <div key={levelName} className="card table-card" style={{ marginBottom: 14 }}>
               <div style={{ padding: '10px 14px', fontWeight: 700, borderBottom: '1px solid var(--border)' }}>
-                {levelName} · {list.length} élève{list.length > 1 ? 's' : ''}
+                {levelName} · {list.length} élève{list.length > 1 ? 's' : ''} payé{list.length > 1 ? 's' : ''}
               </div>
               <table className="table table-simple ps-students">
                 <thead>
                   <tr>
                     <th style={{ width: 40 }}>#</th>
                     <th>Élève</th>
-                    <th>{formatMonthFr(month)}</th>
-                    <th className="ps-subj">Matières avec {studentsTeacher.teacher_name}</th>
+                    <th>Matières avec {studentsTeacher.teacher_name}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -247,15 +228,7 @@ export default function ProfsSuiviPage({ embedded = false }) {
                       <td>
                         <strong>{st.full_name}</strong>
                       </td>
-                      <td>
-                        <span
-                          className={`badge ${st.paid ? 'ok' : 'warning'}`}
-                          style={st.paid ? { background: '#dcfce7', color: '#15803d', borderColor: '#bbf7d0' } : undefined}
-                        >
-                          {st.paid ? 'Payé' : 'Pas payé'}
-                        </span>
-                      </td>
-                      <td className="ps-subj">{(st.subjects || []).join(', ')}</td>
+                      <td>{(st.subjects || []).join(', ')}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -502,13 +475,13 @@ export default function ProfsSuiviPage({ embedded = false }) {
               </table>
 
               <div style={{ marginTop: 10, display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-                {Array.isArray(card.students) && card.students.length > 0 && (
+                {Array.isArray(card.students) && card.paid > 0 && (
                   <button
                     type="button"
                     className="btn btn-sm allow-readonly"
                     onClick={() => openStudents(card.teacher_id)}
                   >
-                    Voir ses {card.enrolled} élèves →
+                    Voir ses {card.paid} élèves payés →
                   </button>
                 )}
                 {card.remaining > 0 ? (
