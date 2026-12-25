@@ -3649,3 +3649,25 @@ input:focus, select:focus, textarea:focus { box-shadow: 0 0 0 4px color-mix(in s
 .advances-card .alert { padding: 10px 14px; border-radius: 10px; font-weight: 600; font-size: 14px; }
 .advances-card .alert.error { background: #fdecec; color: #b91c1c; border: 1px solid #fbcaca; }
 .advances-card .alert.success { background: #e8f8ef; color: #15803d; border: 1px solid #bbf0d0; }
+
+/* Paramètres › Utilisateurs : comptes élèves */
+.users-students-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 12px 14px; flex-wrap: wrap; border-bottom: 1px solid var(--border, #ece4f7); }
+.users-students-head input { max-width: 240px; min-height: 38px; }
+.users-pick { margin-top: 8px; max-height: 260px; overflow-y: auto; border: 1px solid var(--border, #e4dcf3); border-radius: 12px; padding: 4px; display: flex; flex-direction: column; gap: 2px; }
+.users-pick-item { display: flex; justify-content: space-between; align-items: center; gap: 10px; text-align: left; padding: 10px 12px; border: 0; border-radius: 10px; background: transparent; cursor: pointer; font: inherit; color: inherit; }
+.users-pick-item:hover, .users-pick-item:focus-visible { background: #f3eefb; }
+.users-pick-item small { color: #6b6386; white-space: nowrap; }
+.users-pick .muted { padding: 10px 12px; }
+.users-chosen { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 12px; background: #f3eefb; border: 1px solid #e4dcf3; }
+.users-chosen div { display: flex; flex-direction: column; }
+.users-chosen small { color: #6b6386; }
+.users-ok { background: #e8f8ef; color: #15803d; border: 1px solid #bbf0d0; border-radius: 10px; padding: 10px 12px; font-weight: 600; }
+@media (max-width: 900px) { .users-grid { grid-template-columns: 1fr !important; } }
+.student-photo-row { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; padding: 10px 12px; border-radius: 12px; background: #f3eefb; }
+.student-photo-row img { width: 64px; height: 64px; border-radius: 50%; object-fit: cover; border: 3px solid #fff; box-shadow: 0 4px 12px rgba(42, 20, 66, .2); }
+.student-photo-row div { display: flex; flex-direction: column; }
+.users-grid .table-card { overflow-x: auto; }
+.users-grid .table td, .users-grid .table th { padding-left: 12px; padding-right: 12px; }
+.users-grid .table td:first-child { min-width: 0; }
+.users-grid .table { font-size: 13.5px; }
+.users-grid .table td:last-child { white-space: nowrap; text-align: right; }

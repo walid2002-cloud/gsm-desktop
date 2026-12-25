@@ -386,6 +386,8 @@ export default function EditStudentModal({
       {err && <div className="toast-error" style={{ marginBottom: 12 }}>{err}</div>}
       {okMsg && <div className="toast-success" style={{ marginBottom: 12 }}>{okMsg}</div>}
 
+      {tab === 'level' && detail?.student?.photo_path && <StudentPhotoRow path={detail.student.photo_path} name={detail.student.full_name} />}
+
       {tab === 'level' && (
         <form onSubmit={saveLevelAndInfo}>
           <div className="grid cols-2">
@@ -756,5 +758,29 @@ export default function EditStudentModal({
         </form>
       )}
     </Modal>
+  );
+}
+
+/** Photo ajoutée par l'élève depuis son espace (stockage privé, lien temporaire). */
+function StudentPhotoRow({ path, name }) {
+  const [url, setUrl] = useState(null);
+  useEffect(() => {
+    let alive = true;
+    api(`/student/photo-url?path=${encodeURIComponent(path)}`)
+      .then((d) => alive && setUrl(d.url || null))
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [path]);
+  if (!url) return null;
+  return (
+    <div className="student-photo-row">
+      <img src={url} alt={`Photo de ${name}`} />
+      <div>
+        <strong>Photo de l’élève</strong>
+        <small className="muted">Ajoutée par l’élève depuis son espace.</small>
+      </div>
+    </div>
   );
 }

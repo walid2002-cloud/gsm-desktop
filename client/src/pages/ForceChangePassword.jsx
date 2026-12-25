@@ -20,7 +20,7 @@ export default function ForceChangePassword() {
 
   if (loading) return <div className="login-wrap">Chargement…</div>;
   if (!user) return <Navigate to="/login" replace />;
-  const home = user.role === 'SECRETAIRE' ? '/sec' : user.role === 'PROPRIETAIRE' ? '/proprio' : '/adm';
+  const home = user.role === 'SECRETAIRE' ? '/sec' : user.role === 'PROPRIETAIRE' ? '/proprio' : user.role === 'ELEVE' ? '/eleve' : '/adm';
   if (!user.must_change_password && (!voluntary || done)) {
     return <Navigate to={home} replace />;
   }
