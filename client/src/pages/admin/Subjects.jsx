@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { api } from '../../api/client';
 import { levelsGroupedForSelect } from '../../utils/cycles';
+import LevelPicker from '../../components/ui/LevelPicker';
 
 export default function AdmSubjects({ embedded }) {
   const [levels, setLevels] = useState([]);
@@ -54,18 +55,7 @@ export default function AdmSubjects({ embedded }) {
           <form onSubmit={linkSubject}>
             <div className="field">
               <label>Niveau</label>
-              <select value={link.level_id} onChange={(e) => setLink({ ...link, level_id: e.target.value })} required>
-                <option value="">—</option>
-                {levelsGroupedForSelect(levels).map((g) => (
-                  <optgroup key={g.cycle} label={g.label}>
-                    {g.levels.map((l) => (
-                      <option key={l.id} value={l.id}>
-                        {l.name}
-                      </option>
-                    ))}
-                  </optgroup>
-                ))}
-              </select>
+              <LevelPicker levels={levels} value={link.level_id} onChange={(v) => setLink({ ...link, level_id: v })} required ariaLabel="Niveau" />
             </div>
             <div className="field">
               <label>Matière</label>

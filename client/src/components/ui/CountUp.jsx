@@ -4,13 +4,13 @@ const reduceMotion =
   typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
 /**
- * Affiche le nombre tout de suite ; quand il change ensuite (données fraîches),
- * il défile de l'ancienne valeur vers la nouvelle.
+ * Le nombre défile rapidement depuis 0 à l'arrivée des données (0,7 s),
+ * puis de l'ancienne valeur vers la nouvelle quand il change.
  */
-export default function CountUp({ value, format = (n) => String(Math.round(n)), duration = 600 }) {
+export default function CountUp({ value, format = (n) => String(Math.round(n)), duration = 700 }) {
   const target = Number(value) || 0;
-  const [shown, setShown] = useState(target);
-  const fromRef = useRef(target);
+  const [shown, setShown] = useState(reduceMotion ? target : 0);
+  const fromRef = useRef(reduceMotion ? target : 0);
 
   useEffect(() => {
     if (reduceMotion) {

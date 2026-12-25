@@ -18,6 +18,7 @@ import {
 } from '../../logic/formulas';
 import StudentId from '../../components/ui/StudentId';
 import TeacherRatesBox from './TeacherRatesBox';
+import LevelPicker from '../../components/ui/LevelPicker';
 
 function todayIso() {
   const d = new Date();
@@ -394,24 +395,16 @@ export default function EditStudentModal({
             </div>
             <div className="field">
               <label>Niveau / Filière *</label>
-              <select
+              <LevelPicker
+                levels={levels}
                 value={selectedLevelId}
-                onChange={(e) => {
-                  setSelectedLevelId(e.target.value);
+                onChange={(v) => {
+                  setSelectedLevelId(v);
                   setConfirmImpact(false);
                 }}
                 required
-              >
-                {levelsGroupedForSelect(levels).map((g) => (
-                  <optgroup key={g.cycle} label={g.label}>
-                    {g.levels.map((l) => (
-                      <option key={l.id} value={l.id}>
-                        {l.name}
-                      </option>
-                    ))}
-                  </optgroup>
-                ))}
-              </select>
+                ariaLabel="Niveau / Filière"
+              />
             </div>
             <div className="field">
               <label>Tél. élève</label>

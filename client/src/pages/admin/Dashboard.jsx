@@ -106,13 +106,25 @@ export default function AdmDashboard() {
                 {t(r.key)}
               </button>
             ))}
-            <select value={cycle} onChange={(e) => setCycle(e.target.value)}>
-              <option value="">—</option>
-              <option value="lycee">Lycée</option>
-              <option value="college">Collège</option>
-              <option value="primaire">Primaire</option>
-              <option value="independant">Cours indépendants</option>
-            </select>
+            <div className="seg-control" role="group" aria-label="Cycle">
+              {[
+                ['', 'Tous'],
+                ['lycee', 'Lycée'],
+                ['college', 'Collège'],
+                ['primaire', 'Primaire'],
+                ['independant', 'Indépendants'],
+              ].map(([v, label]) => (
+                <button
+                  key={v || 'all'}
+                  type="button"
+                  className={`seg-btn ${cycle === v ? 'active' : ''}`}
+                  aria-pressed={cycle === v}
+                  onClick={() => setCycle(v)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
         {evolution && (
