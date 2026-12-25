@@ -3002,6 +3002,7 @@ button.class-card-v2 {
   }
 }
 .table-simple td:first-child { min-width: 170px; }
+.table-simple.ps-students td:first-child { min-width: 0; width: 44px; }
 
 /* ---------- Absences ---------- */
 .alert-strip.ok {
@@ -3610,3 +3611,13 @@ input:focus, select:focus, textarea:focus { box-shadow: 0 0 0 4px color-mix(in s
 .seg-btn:hover { color: var(--text, #1f1633); }
 .seg-btn.active { background: var(--card, #fff); color: var(--primary, #6d28d9); font-weight: 700; box-shadow: 0 2px 8px -2px rgba(30,16,60,.18); }
 @media (prefers-reduced-motion: reduce) { .level-picker-panel { animation: none; } }
+
+/* Profs › Ses élèves : tableau compact sur téléphone (nom + statut toujours visibles) */
+@media (max-width: 640px) {
+  .table.ps-students { min-width: 0 !important; width: 100% !important; table-layout: fixed; }
+  .table.ps-students th:nth-child(3), .table.ps-students td:nth-child(3) { width: 96px !important; }
+  .table.ps-students td:nth-child(2) { overflow-wrap: anywhere; }
+  .table.ps-students .ps-subj { display: none; }
+  .table.ps-students th, .table.ps-students td { padding-left: 10px; padding-right: 10px; }
+  .table.ps-students th:first-child, .table.ps-students td:first-child { width: 34px !important; min-width: 0 !important; }
+}
